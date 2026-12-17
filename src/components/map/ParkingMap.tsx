@@ -6,29 +6,36 @@ import {
   type GeoJSONSource,
   MapLibreMap,
   type MapMouseEvent,
+  setWorkerUrl,
 } from 'maplibre-gl';
 import type { LiveFix } from '@/hooks/useLocation';
 import { encodeGeohash6 } from '@/lib/geo/geohash';
-import { DEFAULT_ZOOM, MAP_STYLE_URL, NAGPUR_CENTER } from '@/lib/map/config';
+import { MAP_STYLE_URL, NAGPUR_CENTER } from '@/lib/map/config';
 import { stateLabel } from '@/lib/zones/filterAndRank';
-import type { LatLng, RankedZone } from '@/lib/zones/types';
+import { getMappedSlotsForGroup, type LatLng, type RankedZone } from '@/lib/zones/types';
 
 interface ParkingMapProps {
   visibleZones: RankedZone[];
   liveFix: LiveFix | null;
   destination: LatLng | null;
-  mode: 'near_me' | 'near_destination';
+  mode: 'near_me' | 'near_destination' | 'move_car';
   selectedZoneId: string | null;
   recenterSignal: number;
+  flyToCenter?: LatLng | null;
+  view3D?: boolean;
+  tripRoute?: { from: LatLng; to: LatLng } | null;
   onSelectZone: (zoneId: string) => void;
   onDropDestination: (coords: LatLng) => void;
+  onMoveCar?: (coords: LatLng) => void;
   onCenterCellChange: (cell: string, center: LatLng) => void;
 }
 
 const ZONES_SOURCE = 'parkpulse-zones';
+const MAPPED_SLOTS_SOURCE = 'parkpulse-mapped-slots';
 const USER_SOURCE = 'parkpulse-user';
 const ACCURACY_SOURCE = 'parkpulse-accuracy';
 const DEST_SOURCE = 'parkpulse-destination';
+const ROUTE_SOURCE = 'parkpulse-route';
 
 function buildCirclePolygon(center: LatLng, radiusMetres: number, steps = 32) {
   const coords: number[][] = [];
@@ -63,8 +70,12 @@ export function ParkingMap({
   mode,
   selectedZoneId,
   recenterSignal,
+  flyToCenter,
+  view3D = true,
+  tripRoute = null,
   onSelectZone,
   onDropDestination,
+  onMoveCar,
   onCenterCellChange,
 }: ParkingMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -73,25 +84,33 @@ export function ParkingMap({
   const [tilesFailed, setTilesFailed] = useState(false);
   const lastCellRef = useRef<string | null>(null);
   const modeRef = useRef(mode);
+  const view3DRef = useRef(view3D);
   const onSelectZoneRef = useRef(onSelectZone);
   const onDropDestinationRef = useRef(onDropDestination);
+  const onMoveCarRef = useRef(onMoveCar);
   const onCenterCellChangeRef = useRef(onCenterCellChange);
 
   useEffect(() => {
     modeRef.current = mode;
+    view3DRef.current = view3D;
     onSelectZoneRef.current = onSelectZone;
     onDropDestinationRef.current = onDropDestination;
+    onMoveCarRef.current = onMoveCar;
     onCenterCellChangeRef.current = onCenterCellChange;
   });
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
+    setWorkerUrl('/maplibre-gl-worker.mjs');
+
     const map = new MapLibreMap({
       container: containerRef.current,
       style: MAP_STYLE_URL,
       center: [NAGPUR_CENTER.lng, NAGPUR_CENTER.lat],
-      zoom: DEFAULT_ZOOM,
+      zoom: 16,
+      pitch: view3DRef.current ? 52 : 0,
+      bearing: view3DRef.current ? -16 : 0,
       attributionControl: false,
     });
 
@@ -108,6 +127,27 @@ export function ParkingMap({
     };
 
     map.on('load', () => {
+      // Soft 3D context buildings from OpenFreeMap when available
+      if (map.getSource('openmaptiles') && !map.getLayer('parkpulse-3d-buildings')) {
+        try {
+          map.addLayer({
+            id: 'parkpulse-3d-buildings',
+            source: 'openmaptiles',
+            'source-layer': 'building',
+            type: 'fill-extrusion',
+            minzoom: 14,
+            paint: {
+              'fill-extrusion-color': '#cbd5e1',
+              'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 10],
+              'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+              'fill-extrusion-opacity': 0.55,
+            },
+          });
+        } catch {
+          // Ignore if style schema differs
+        }
+      }
+
       map.addSource(ACCURACY_SOURCE, {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
@@ -117,6 +157,33 @@ export function ParkingMap({
         type: 'fill',
         source: ACCURACY_SOURCE,
         paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.14 },
+      });
+
+      map.addSource(ROUTE_SOURCE, {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      });
+      map.addLayer({
+        id: 'parkpulse-route-glow',
+        type: 'line',
+        source: ROUTE_SOURCE,
+        paint: {
+          'line-color': '#059669',
+          'line-width': 8,
+          'line-opacity': 0.28,
+        },
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+      });
+      map.addLayer({
+        id: 'parkpulse-route-line',
+        type: 'line',
+        source: ROUTE_SOURCE,
+        paint: {
+          'line-color': '#10b981',
+          'line-width': 4,
+          'line-dasharray': [2, 1.5],
+        },
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
       });
 
       map.addSource(ZONES_SOURCE, {
@@ -142,7 +209,39 @@ export function ParkingMap({
             '#9ca3af',
             '#64748b',
           ],
-          'fill-opacity': ['case', ['boolean', ['get', 'selected'], false], 0.45, 0.25],
+          'fill-opacity': ['case', ['boolean', ['get', 'selected'], false], 0.5, 0.28],
+        },
+      });
+
+      map.addLayer({
+        id: 'parkpulse-zones-3d',
+        type: 'fill-extrusion',
+        source: ZONES_SOURCE,
+        layout: {
+          visibility: view3DRef.current ? 'visible' : 'none',
+        },
+        paint: {
+          'fill-extrusion-color': [
+            'match',
+            ['get', 'visualKey'],
+            'LIKELY_FREE',
+            '#16a34a',
+            'MAY_BE_TIGHT',
+            '#d97706',
+            'LIKELY_FULL',
+            '#dc2626',
+            'CLOSED',
+            '#9ca3af',
+            '#64748b',
+          ],
+          'fill-extrusion-height': [
+            'case',
+            ['boolean', ['get', 'selected'], false],
+            ['+', ['get', 'height3d'], 10],
+            ['get', 'height3d'],
+          ],
+          'fill-extrusion-base': 0,
+          'fill-extrusion-opacity': 0.72,
         },
       });
 
@@ -201,7 +300,49 @@ export function ParkingMap({
         paint: {
           'text-color': '#0f172a',
           'text-halo-color': '#ffffff',
-          'text-halo-width': 1.5,
+          'text-halo-width': 1.75,
+        },
+      });
+
+      // Individual mapped slots layer — populated ONLY for zones with mappedSlots records
+      map.addSource(MAPPED_SLOTS_SOURCE, {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      });
+      map.addLayer({
+        id: 'parkpulse-mapped-slots-fill',
+        type: 'fill',
+        source: MAPPED_SLOTS_SOURCE,
+        minzoom: 16,
+        paint: {
+          'fill-color': '#0f766e',
+          'fill-opacity': 0.35,
+        },
+      });
+      map.addLayer({
+        id: 'parkpulse-mapped-slots-line',
+        type: 'line',
+        source: MAPPED_SLOTS_SOURCE,
+        minzoom: 16,
+        paint: {
+          'line-color': '#115e59',
+          'line-width': 1.5,
+        },
+      });
+      map.addLayer({
+        id: 'parkpulse-mapped-slots-label',
+        type: 'symbol',
+        source: MAPPED_SLOTS_SOURCE,
+        minzoom: 18,
+        layout: {
+          'text-field': ['get', 'slotLabel'],
+          'text-size': 10,
+          'text-anchor': 'center',
+        },
+        paint: {
+          'text-color': '#134e4a',
+          'text-halo-color': '#ffffff',
+          'text-halo-width': 1.25,
         },
       });
 
@@ -210,11 +351,21 @@ export function ParkingMap({
         data: { type: 'FeatureCollection', features: [] },
       });
       map.addLayer({
+        id: 'parkpulse-user-halo',
+        type: 'circle',
+        source: USER_SOURCE,
+        paint: {
+          'circle-radius': 16,
+          'circle-color': '#2563eb',
+          'circle-opacity': 0.22,
+        },
+      });
+      map.addLayer({
         id: 'parkpulse-user-dot',
         type: 'circle',
         source: USER_SOURCE,
         paint: {
-          'circle-radius': 7,
+          'circle-radius': 8,
           'circle-color': '#2563eb',
           'circle-stroke-color': '#ffffff',
           'circle-stroke-width': 2.5,
@@ -244,7 +395,9 @@ export function ParkingMap({
     map.on('moveend', emitCenter);
 
     map.on('click', (e: MapMouseEvent) => {
-      const hits = map.queryRenderedFeatures(e.point, { layers: ['parkpulse-zones-fill'] });
+      const hits = map.queryRenderedFeatures(e.point, {
+        layers: ['parkpulse-zones-fill', 'parkpulse-zones-3d'],
+      });
       if (hits.length > 0) {
         const zoneId = hits[0].properties?.zoneId;
         if (typeof zoneId === 'string') {
@@ -254,11 +407,12 @@ export function ParkingMap({
       }
       if (modeRef.current === 'near_destination') {
         onDropDestinationRef.current({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+      } else if (modeRef.current === 'move_car') {
+        onMoveCarRef.current?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
       }
     });
 
     map.on('error', () => {
-      // Only treat style/tile failure before initial load as a map failure fallback
       if (!map.loaded()) {
         setTilesFailed(true);
       }
@@ -271,6 +425,48 @@ export function ParkingMap({
     };
   }, []);
 
+  // Animate user location halo subtly when reduced motion is not active
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+
+    let raf = 0;
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = ((now - start) % 2000) / 2000;
+      const radius = 12 + Math.sin(t * Math.PI * 2) * 5;
+      if (map.getLayer('parkpulse-user-halo')) {
+        map.setPaintProperty('parkpulse-user-halo', 'circle-radius', radius);
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [mapReady]);
+
+  // Smoothly toggle 2D / 3D pitch & extrusions
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (map.getLayer('parkpulse-zones-3d')) {
+      map.setLayoutProperty('parkpulse-zones-3d', 'visibility', view3D ? 'visible' : 'none');
+    }
+    if (map.getLayer('parkpulse-3d-buildings')) {
+      map.setLayoutProperty('parkpulse-3d-buildings', 'visibility', view3D ? 'visible' : 'none');
+    }
+    map.easeTo({
+      pitch: view3D ? 52 : 0,
+      bearing: view3D ? -16 : 0,
+      duration: 650,
+    });
+  }, [mapReady, view3D]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -281,23 +477,43 @@ export function ParkingMap({
       type: 'FeatureCollection',
       features: visibleZones.map((item) => {
         const key = zoneVisualKey(item);
-        const label =
+        const stateText =
           key === 'NO_RECENT_DATA'
             ? 'No reports'
             : stateLabel(item.availability?.state ?? null, item.availability?.p ?? null, item.isOpen)
                 .title;
+        const height3d = Math.min(34, Math.max(10, Math.round(item.spaces * 0.45)));
         return {
           type: 'Feature',
           properties: {
             zoneId: item.zone.id,
             visualKey: key,
-            label,
+            label: `${stateText} · ${item.zone.name.slice(0, 18)}`,
+            height3d,
             selected: item.zone.id === selectedZoneId,
           },
           geometry: item.zone.geometry,
         };
       }),
     });
+
+    const slotsSrc = map.getSource(MAPPED_SLOTS_SOURCE) as GeoJSONSource | undefined;
+    if (slotsSrc) {
+      slotsSrc.setData({
+        type: 'FeatureCollection',
+        features: visibleZones.flatMap((item) =>
+          getMappedSlotsForGroup(item.zone, item.group).map((slot) => ({
+            type: 'Feature' as const,
+            properties: {
+              slotId: slot.id,
+              zoneId: slot.zoneId,
+              slotLabel: slot.label,
+            },
+            geometry: slot.geometry,
+          })),
+        ),
+      });
+    }
   }, [mapReady, visibleZones, selectedZoneId]);
 
   useEffect(() => {
@@ -329,6 +545,35 @@ export function ParkingMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
+    const routeSrc = map.getSource(ROUTE_SOURCE) as GeoJSONSource | undefined;
+    if (!routeSrc) return;
+
+    if (!tripRoute) {
+      routeSrc.setData({ type: 'FeatureCollection', features: [] });
+      return;
+    }
+
+    routeSrc.setData({
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: {},
+          geometry: {
+            type: 'LineString',
+            coordinates: [
+              [tripRoute.from.lng, tripRoute.from.lat],
+              [tripRoute.to.lng, tripRoute.to.lat],
+            ],
+          },
+        },
+      ],
+    });
+  }, [mapReady, tripRoute]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
     const destSrc = map.getSource(DEST_SOURCE) as GeoJSONSource | undefined;
     if (!destSrc) return;
 
@@ -352,9 +597,15 @@ export function ParkingMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || recenterSignal === 0) return;
-    const target = liveFix ?? NAGPUR_CENTER;
-    map.flyTo({ center: [target.lng, target.lat], zoom: DEFAULT_ZOOM, duration: 500 });
-  }, [recenterSignal, liveFix]);
+    const target = flyToCenter ?? liveFix ?? NAGPUR_CENTER;
+    map.flyTo({
+      center: [target.lng, target.lat],
+      zoom: 16,
+      pitch: view3D ? 52 : 0,
+      bearing: view3D ? -16 : 0,
+      duration: 850,
+    });
+  }, [recenterSignal, flyToCenter, liveFix, view3D]);
 
   if (tilesFailed) {
     return (
@@ -376,7 +627,7 @@ export function ParkingMap({
   return (
     <div
       ref={containerRef}
-      aria-label="Nagpur parking map"
+      aria-label="Nagpur 3D parking map"
       className="h-full w-full"
     />
   );

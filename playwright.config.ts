@@ -14,11 +14,14 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Pixel 5'] },
+      use: {
+        ...devices['Pixel 5'],
+        ...(process.env.CI ? {} : { channel: 'chrome' }),
+      },
     },
   ],
   webServer: {
-    command: 'npm run dev -- --port 3000',
+    command: 'npm run start -- --port 3000',
     url: 'http://127.0.0.1:3000',
     reuseExistingServer: !process.env.CI,
   },

@@ -8,6 +8,16 @@ export interface GeoJsonPolygon {
   coordinates: number[][][];
 }
 
+export interface MappedSlotRecord {
+  id: string;
+  zoneId: string;
+  label: string;
+  vehicleGroup: VehicleGroup;
+  geometry: GeoJsonPolygon;
+  mappedSource: string;
+  mappedAt: string;
+}
+
 export interface ZoneCapacityDto {
   group: VehicleGroup;
   spaces: number;
@@ -24,6 +34,8 @@ export interface ZoneDto {
   verifiedAt: string | null;
   isDemo: boolean;
   capacity: ZoneCapacityDto[];
+  /** Individual slot records exist only when spaces are physically mapped inside the zone polygon. */
+  mappedSlots?: MappedSlotRecord[];
 }
 
 export interface AvailabilityItemDto {
@@ -72,4 +84,34 @@ export const VEHICLE_OPTIONS: ReadonlyArray<{
 
 export function vehicleClassToGroup(vehicle: VehicleClass): VehicleGroup {
   return vehicle === 'TWO_WHEELER' ? 'TWO_WHEELER' : 'FOUR_WHEELER';
+}
+
+export function isValidPolygonGeometry(geometry: GeoJsonPolygon | null | undefined): boolean {
+  if (!geometry || geometry.type !== 'Polygon' || !Array.isArray(geometry.coordinates[0])) {
+    return false;
+  }
+  const ring = geometry.coordinates[0];
+  if (ring.length < 4) return false;
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  return first[0] === last[0] && first[1] === last[1];
+}
+
+export function getMappedSlotsForGroup(
+  zone: Pick<ZoneDto, 'mappedSlots'>,
+  group?: VehicleGroup,
+): MappedSlotRecord[] {
+  if (!Array.isArray(zone.mappedSlots) || zone.mappedSlots.length === 0) {
+    return [];
+  }
+  return zone.mappedSlots.filter(
+    (slot) => isValidPolygonGeometry(slot.geometry) && (!group || slot.vehicleGroup === group),
+  );
+}
+
+export function hasMappedSlots(
+  zone: Pick<ZoneDto, 'mappedSlots'>,
+  group?: VehicleGroup,
+): boolean {
+  return getMappedSlotsForGroup(zone, group).length > 0;
 }

@@ -9,12 +9,13 @@ import {
   type ObsKind,
 } from '@/lib/reporting/reports';
 import { submitObservation } from '@/lib/reporting/submitObservation';
+import type { SimulatedFacility } from '@/lib/simulation/nagpurFacilities';
 import {
   formatDistance,
   formatReportAge,
   stateLabel,
 } from '@/lib/zones/filterAndRank';
-import type { RankedZone } from '@/lib/zones/types';
+import { getMappedSlotsForGroup, type RankedZone } from '@/lib/zones/types';
 
 interface ZoneSheetProps {
   item: RankedZone | null;
@@ -22,9 +23,17 @@ interface ZoneSheetProps {
   liveFix: LiveFix | null;
   isSignedIn: boolean;
   isPassenger: boolean;
+  simulationMode: boolean;
+  slotDurationSeconds?: number;
+  onChangeSlotDuration?: (seconds: number) => void;
   onTogglePassenger: () => void;
   onRequireAuth: (reason: string) => void;
   onGo: (item: RankedZone) => Promise<void>;
+  onSimulateArrival?: (item: RankedZone) => void;
+  onSimReport?: (
+    item: RankedZone,
+    kind: Extract<ObsKind, 'SEEN_PLENTY' | 'SEEN_FEW' | 'SEEN_FULL'>,
+  ) => void;
   onObservationSuccess: () => void;
   onClose: () => void;
 }
@@ -43,9 +52,14 @@ export function ZoneSheet({
   liveFix,
   isSignedIn,
   isPassenger,
+  simulationMode,
+  slotDurationSeconds = 20,
+  onChangeSlotDuration,
   onTogglePassenger,
   onRequireAuth,
   onGo,
+  onSimulateArrival,
+  onSimReport,
   onObservationSuccess,
   onClose,
 }: ZoneSheetProps) {
@@ -123,8 +137,11 @@ export function ZoneSheet({
   const distanceToZone =
     item && liveFix ? distanceToZoneMeters(liveFix, item.zone.geometry) : Number.POSITIVE_INFINITY;
   const hasGoodGps = liveFix !== null && liveFix.accuracy <= 50;
-  const isAtZone = hasGoodGps && distanceToZone <= 50 + liveFix.accuracy;
-  const tooFast = isMovingTooFast(liveFix?.speed, isPassenger);
+  const isAtZone = simulationMode || (hasGoodGps && distanceToZone <= 50 + liveFix.accuracy);
+  const tooFast = !simulationMode && isMovingTooFast(liveFix?.speed, isPassenger);
+
+  const simMeta = item?.zone as SimulatedFacility | undefined;
+  const mappedSlots = item ? getMappedSlotsForGroup(item.zone, item.group) : [];
 
   const handleGoClick = async () => {
     if (!item) return;
@@ -135,7 +152,18 @@ export function ZoneSheet({
   };
 
   const handleSpotReport = async (kind: Extract<ObsKind, 'SEEN_PLENTY' | 'SEEN_FEW' | 'SEEN_FULL'>) => {
-    if (!item || !liveFix) return;
+    if (!item) return;
+    if (simulationMode && onSimReport) {
+      if (!isSignedIn) {
+        onRequireAuth('Switch role from Guest to Driver or Attendant to submit simulated reports.');
+        return;
+      }
+      onSimReport(item, kind);
+      setFeedback('Simulated report added — estimate updated.');
+      return;
+    }
+
+    if (!liveFix) return;
     if (!isSignedIn) {
       onRequireAuth('Sign in with Google to share a live parking report.');
       return;
@@ -176,14 +204,24 @@ export function ZoneSheet({
         <div>
           <div className="flex items-start justify-between gap-3">
             <div>
-              {item.zone.isDemo && (
-                <span className="mb-1 inline-block rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">
-                  Demo data
-                </span>
-              )}
+              <div className="mb-1 flex flex-wrap gap-1.5">
+                {item.zone.isDemo && (
+                  <span className="inline-block rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">
+                    Demo data
+                  </span>
+                )}
+                {simMeta?.area && (
+                  <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-800">
+                    {simMeta.area}
+                  </span>
+                )}
+              </div>
               <h1 id="zone-sheet-title" className="text-xl font-bold text-slate-950">
                 {item.zone.name}
               </h1>
+              {simMeta?.address && (
+                <p className="mt-0.5 text-xs text-slate-600">{simMeta.address}</p>
+              )}
             </div>
             <button
               type="button"
@@ -207,6 +245,11 @@ export function ZoneSheet({
             <span className="text-base text-slate-700">
               {formatReportAge(item.availability?.latestReportAgeSeconds ?? null)}
             </span>
+            {item.availability && item.availability.headingThere > 0 && (
+              <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                {item.availability.headingThere} heading there
+              </span>
+            )}
           </div>
           <p className="mt-1 text-base text-slate-700">{labelInfo.subtitle}</p>
 
@@ -222,9 +265,9 @@ export function ZoneSheet({
               </div>
             )}
             <div>
-              <dt className="text-sm text-slate-600">Zone size</dt>
+              <dt className="text-sm text-slate-600">Estimated zone capacity</dt>
               <dd className="font-semibold text-slate-950">
-                {item.spaces} total {item.group === 'TWO_WHEELER' ? '2-wheeler' : '4-wheeler'} bays
+                ~{item.spaces} {item.group === 'TWO_WHEELER' ? '2-wheeler' : '4-wheeler'} capacity
               </dd>
             </div>
             <div>
@@ -233,37 +276,110 @@ export function ZoneSheet({
                 {formatOpeningHours(item.zone.openFrom, item.zone.openTo)}
               </dd>
             </div>
+            <div className="col-span-2">
+              <dt className="text-sm text-slate-600">Mapping representation</dt>
+              <dd className="text-sm font-medium text-slate-900">
+                {mappedSlots.length > 0
+                  ? `Verified zone polygon + ${mappedSlots.length} individually mapped slot record(s)`
+                  : 'Zone polygon only (individual spaces not mapped)'}
+              </dd>
+            </div>
+            {mappedSlots.length > 0 && (
+              <div className="col-span-2">
+                <dt className="text-sm text-slate-600">Individually mapped slots</dt>
+                <dd className="mt-1 flex flex-wrap gap-1.5">
+                  {mappedSlots.map((slot) => (
+                    <span
+                      key={slot.id}
+                      title={`${slot.mappedSource} (${slot.mappedAt})`}
+                      className="rounded-md border border-teal-700 bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-950"
+                    >
+                      {slot.label}
+                    </span>
+                  ))}
+                </dd>
+              </div>
+            )}
             {item.zone.feeNote && (
               <div className="col-span-2">
                 <dt className="text-sm text-slate-600">Fee note</dt>
                 <dd className="font-semibold text-slate-950">{item.zone.feeNote}</dd>
               </div>
             )}
+            {simMeta?.verificationStatus && (
+              <div className="col-span-2">
+                <dt className="text-sm text-slate-600">Sheet status</dt>
+                <dd className="text-sm font-medium text-slate-900">
+                  {simMeta.verificationStatus}
+                  {simMeta.capacityEstimated === 'YES' ? ' · Rough estimated capacity' : ''}
+                  {simMeta.sourceNote ? ` (${simMeta.sourceNote})` : ''}
+                </dd>
+              </div>
+            )}
             {item.zone.verifiedAt && (
               <div className="col-span-2">
-                <dt className="text-sm text-slate-600">Verification</dt>
+                <dt className="text-sm text-slate-600">Reference date</dt>
                 <dd className="font-semibold text-slate-950">
-                  Verified on {item.zone.verifiedAt}
+                  {item.zone.verifiedAt}
                 </dd>
               </div>
             )}
           </dl>
 
-          <div className="mt-4">
-            <button
-              type="button"
-              disabled={!item.isOpen || goBusy}
-              onClick={handleGoClick}
-              className="min-h-12 w-full rounded-xl bg-emerald-700 px-4 py-3 text-base font-semibold text-white hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-600"
-            >
-              {!item.isOpen ? 'Closed now' : goBusy ? 'Starting navigation…' : 'Go'}
-            </button>
+          {simulationMode && item.isOpen && onChangeSlotDuration && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm">
+              <label htmlFor="slot-duration-select" className="font-semibold text-indigo-950">
+                Parking stay timer:
+              </label>
+              <select
+                id="slot-duration-select"
+                value={slotDurationSeconds}
+                onChange={(e) => onChangeSlotDuration(Number(e.target.value))}
+                className="min-h-10 rounded-lg border border-indigo-300 bg-white px-2.5 text-sm font-semibold text-slate-900"
+              >
+                <option value={15}>15 sec (quick expiry)</option>
+                <option value={30}>30 sec</option>
+                <option value={60}>1 min</option>
+                <option value={900}>15 min</option>
+              </select>
+            </div>
+          )}
+
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            {simulationMode && onSimulateArrival && item.isOpen ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onSimulateArrival(item)}
+                  className="min-h-12 flex-1 rounded-xl bg-emerald-700 px-4 py-3 text-base font-semibold text-white hover:bg-emerald-800"
+                >
+                  Drive &amp; Park here
+                </button>
+                <button
+                  type="button"
+                  disabled={goBusy}
+                  onClick={handleGoClick}
+                  className="min-h-12 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-900 hover:bg-slate-50"
+                >
+                  {goBusy ? 'Opening…' : 'Open Maps'}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={!item.isOpen || goBusy}
+                onClick={handleGoClick}
+                className="min-h-12 w-full rounded-xl bg-emerald-700 px-4 py-3 text-base font-semibold text-white hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-600"
+              >
+                {!item.isOpen ? 'Closed now' : goBusy ? 'Starting navigation…' : 'Go'}
+              </button>
+            )}
           </div>
 
           {item.isOpen && (
             <section aria-label="On-site reporting" className="mt-4 border-t border-slate-200 pt-3">
               <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-600">
-                At this zone right now?
+                {simulationMode ? 'Simulate live report' : 'At this zone right now?'}
               </h2>
               {tooFast ? (
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 p-3">
@@ -281,7 +397,7 @@ export function ZoneSheet({
                   <button
                     type="button"
                     disabled={reportBusy}
-                    onClick={() => handleSpotReport('SEEN_PLENTY')}
+                    onClick={() => void handleSpotReport('SEEN_PLENTY')}
                     className="min-h-12 rounded-xl border-2 border-emerald-700 bg-emerald-50 px-2 py-2 text-sm font-bold text-emerald-950 disabled:opacity-60"
                   >
                     Plenty
@@ -289,7 +405,7 @@ export function ZoneSheet({
                   <button
                     type="button"
                     disabled={reportBusy}
-                    onClick={() => handleSpotReport('SEEN_FEW')}
+                    onClick={() => void handleSpotReport('SEEN_FEW')}
                     className="min-h-12 rounded-xl border-2 border-amber-700 bg-amber-50 px-2 py-2 text-sm font-bold text-amber-950 disabled:opacity-60"
                   >
                     A few
@@ -297,7 +413,7 @@ export function ZoneSheet({
                   <button
                     type="button"
                     disabled={reportBusy}
-                    onClick={() => handleSpotReport('SEEN_FULL')}
+                    onClick={() => void handleSpotReport('SEEN_FULL')}
                     className="min-h-12 rounded-xl border-2 border-rose-700 bg-rose-50 px-2 py-2 text-sm font-bold text-rose-950 disabled:opacity-60"
                   >
                     Full

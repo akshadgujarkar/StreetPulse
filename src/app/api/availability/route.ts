@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 import { estimate, type Observation } from '@/lib/availability/estimator';
 import { cellWithNeighbours, isValidGeohash6 } from '@/lib/geo/geohash';
+import { checkRateLimit, clientIpFromRequest } from '@/lib/security/rateLimit';
+import {
+  computeSimulatedAvailability,
+  getSimulatedZonesInCells,
+  isSimulationForced,
+} from '@/lib/simulation/simEngine';
 import { createServiceClient } from '@/lib/supabase/clients';
 import type { AvailabilityItemDto, VehicleGroup } from '@/lib/zones/types';
 
@@ -18,6 +24,14 @@ interface AvailabilityInputRow {
 }
 
 export async function GET(request: Request) {
+  const rl = checkRateLimit(`availability:${clientIpFromRequest(request)}`, 120, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'RATE_LIMITED', message: 'Too many requests. Please wait a moment.' },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } },
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   const center = searchParams.get('center') ?? '';
 
@@ -29,50 +43,69 @@ export async function GET(request: Request) {
   }
 
   const cells = cellWithNeighbours(center);
-  const supabase = createServiceClient();
-  const { data, error } = await supabase.rpc('availability_inputs', { p_cells: cells });
 
-  if (error) {
+  if (isSimulationForced()) {
+    const simZones = getSimulatedZonesInCells(cells);
     return NextResponse.json(
-      { error: 'AVAILABILITY_FETCH_FAILED', message: 'Could not load live availability' },
-      { status: 500 },
+      {
+        generatedAt: new Date().toISOString(),
+        items: computeSimulatedAvailability(simZones),
+        simulation: true,
+      },
+      { headers: { 'Cache-Control': CACHE_HEADER } },
     );
   }
 
-  const rows = (Array.isArray(data) ? data : []) as AvailabilityInputRow[];
-  const items: AvailabilityItemDto[] = rows.map((row) => {
-    const observations = Array.isArray(row.observations) ? row.observations : [];
-    const result = estimate({
-      capacity: row.capacity,
-      surveyP: row.survey_p,
-      histYes: row.hist_yes,
-      histTotal: row.hist_total,
-      intents: row.intents,
-      observations,
-    });
+  try {
+    const supabase = createServiceClient();
+    const { data, error } = await supabase.rpc('availability_inputs', { p_cells: cells });
 
-    let latestReportAgeSeconds: number | null = null;
-    for (const obs of observations) {
-      if (latestReportAgeSeconds === null || obs.ageSeconds < latestReportAgeSeconds) {
-        latestReportAgeSeconds = obs.ageSeconds;
-      }
+    if (!error && Array.isArray(data) && data.length > 0) {
+      const rows = data as AvailabilityInputRow[];
+      const items: AvailabilityItemDto[] = rows.map((row) => {
+        const observations = Array.isArray(row.observations) ? row.observations : [];
+        const result = estimate({
+          capacity: row.capacity,
+          surveyP: row.survey_p,
+          histYes: row.hist_yes,
+          histTotal: row.hist_total,
+          intents: row.intents,
+          observations,
+        });
+
+        let latestReportAgeSeconds: number | null = null;
+        for (const obs of observations) {
+          if (latestReportAgeSeconds === null || obs.ageSeconds < latestReportAgeSeconds) {
+            latestReportAgeSeconds = obs.ageSeconds;
+          }
+        }
+
+        return {
+          zoneId: row.zone_id,
+          group: row.vehicle_group,
+          p: Number(result.p.toFixed(4)),
+          state: result.state,
+          confidence: result.confidence,
+          latestReportAgeSeconds,
+          headingThere: row.intents,
+        };
+      });
+
+      return NextResponse.json(
+        { generatedAt: new Date().toISOString(), items },
+        { headers: { 'Cache-Control': CACHE_HEADER } },
+      );
     }
+  } catch {
+    // Fall through to Nagpur Excel simulation availability when Supabase is unconfigured/unavailable
+  }
 
-    return {
-      zoneId: row.zone_id,
-      group: row.vehicle_group,
-      p: Number(result.p.toFixed(4)),
-      state: result.state,
-      confidence: result.confidence,
-      latestReportAgeSeconds,
-      headingThere: row.intents,
-    };
-  });
-
+  const simZones = getSimulatedZonesInCells(cells);
   return NextResponse.json(
     {
       generatedAt: new Date().toISOString(),
-      items,
+      items: computeSimulatedAvailability(simZones),
+      simulation: true,
     },
     { headers: { 'Cache-Control': CACHE_HEADER } },
   );
