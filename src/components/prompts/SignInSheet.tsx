@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useSheetSwipeDown } from '@/hooks/useSheetSwipeDown';
 
 interface SignInSheetProps {
   open: boolean;
@@ -15,6 +16,7 @@ export function SignInSheet({ open, reason, onSignIn, onClose }: SignInSheetProp
   const closeRef = useRef(onClose);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const swipeDown = useSheetSwipeDown(onClose);
 
   useEffect(() => {
     closeRef.current = onClose;
@@ -55,8 +57,11 @@ export function SignInSheet({ open, reason, onSignIn, onClose }: SignInSheetProp
       ref={dialogRef}
       closedby="any"
       aria-labelledby="signin-title"
-      className="fixed inset-x-0 bottom-0 top-auto m-0 mx-auto w-full max-w-md rounded-t-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl sm:inset-0 sm:m-auto sm:rounded-2xl"
+      className="sheet-shell fixed inset-x-0 bottom-0 top-auto m-0 mx-auto w-full max-w-md rounded-t-2xl border border-slate-200 bg-white px-5 pt-2 text-slate-900 shadow-2xl sm:inset-0 sm:m-auto sm:rounded-2xl"
+      onPointerDown={swipeDown.onPointerDown}
+      onPointerUp={swipeDown.onPointerUp}
     >
+      <div aria-hidden="true" className="sheet-grabber" />
       <div className="flex items-start justify-between gap-3">
         <h1 id="signin-title" className="text-xl font-bold text-slate-950">
           Sign in to continue

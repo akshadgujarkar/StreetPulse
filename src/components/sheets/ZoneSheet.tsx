@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { LiveFix } from '@/hooks/useLocation';
+import { useSheetSwipeDown } from '@/hooks/useSheetSwipeDown';
 import { formatOpeningHours } from '@/lib/hours';
 import {
   distanceToZoneMeters,
@@ -68,6 +69,7 @@ export function ZoneSheet({
   const [reportBusy, setReportBusy] = useState(false);
   const [goBusy, setGoBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const swipeDown = useSheetSwipeDown(onClose);
 
   useEffect(() => {
     closeRef.current = onClose;
@@ -198,16 +200,19 @@ export function ZoneSheet({
       ref={dialogRef}
       closedby="any"
       aria-labelledby="zone-sheet-title"
-      className="fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl"
+      className="sheet-shell fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200 bg-white px-5 pt-2 text-slate-900 shadow-2xl"
+      onPointerDown={swipeDown.onPointerDown}
+      onPointerUp={swipeDown.onPointerUp}
     >
       {item && (
         <div>
+          <div aria-hidden="true" className="sheet-grabber" />
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="mb-1 flex flex-wrap gap-1.5">
                 {item.zone.isDemo && (
                   <span className="inline-block rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">
-                    Demo data
+                    {simulationMode ? 'Simulation data' : 'Demo data'}
                   </span>
                 )}
                 {simMeta?.area && (
@@ -230,9 +235,10 @@ export function ZoneSheet({
                 onClose();
               }}
               autoFocus
-              className="min-h-12 min-w-12 rounded-xl border border-slate-300 px-3 text-base font-medium text-slate-800 hover:bg-slate-100"
+              aria-label="Close zone details"
+              className="min-h-12 min-w-12 rounded-xl border border-slate-300 px-3 text-xl font-medium text-slate-800 hover:bg-slate-100"
             >
-              Close
+              <span aria-hidden="true">×</span>
             </button>
           </div>
 
@@ -284,47 +290,53 @@ export function ZoneSheet({
                   : 'Zone polygon only (individual spaces not mapped)'}
               </dd>
             </div>
-            {mappedSlots.length > 0 && (
-              <div className="col-span-2">
-                <dt className="text-sm text-slate-600">Individually mapped slots</dt>
-                <dd className="mt-1 flex flex-wrap gap-1.5">
-                  {mappedSlots.map((slot) => (
-                    <span
-                      key={slot.id}
-                      title={`${slot.mappedSource} (${slot.mappedAt})`}
-                      className="rounded-md border border-teal-700 bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-950"
-                    >
-                      {slot.label}
-                    </span>
-                  ))}
-                </dd>
-              </div>
-            )}
             {item.zone.feeNote && (
               <div className="col-span-2">
                 <dt className="text-sm text-slate-600">Fee note</dt>
                 <dd className="font-semibold text-slate-950">{item.zone.feeNote}</dd>
               </div>
             )}
-            {simMeta?.verificationStatus && (
-              <div className="col-span-2">
-                <dt className="text-sm text-slate-600">Sheet status</dt>
-                <dd className="text-sm font-medium text-slate-900">
-                  {simMeta.verificationStatus}
-                  {simMeta.capacityEstimated === 'YES' ? ' · Rough estimated capacity' : ''}
-                  {simMeta.sourceNote ? ` (${simMeta.sourceNote})` : ''}
-                </dd>
-              </div>
-            )}
-            {item.zone.verifiedAt && (
-              <div className="col-span-2">
-                <dt className="text-sm text-slate-600">Reference date</dt>
-                <dd className="font-semibold text-slate-950">
-                  {item.zone.verifiedAt}
-                </dd>
-              </div>
-            )}
           </dl>
+
+          <details className="mt-3 rounded-xl border border-slate-200 bg-white px-3 py-2">
+            <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-slate-800">
+              About this zone
+            </summary>
+            <dl className="space-y-2 pb-2 text-sm text-slate-700">
+              {mappedSlots.length > 0 && (
+                <div>
+                  <dt className="font-semibold text-slate-600">Individually mapped slots</dt>
+                  <dd className="mt-1 flex flex-wrap gap-1.5">
+                    {mappedSlots.map((slot) => (
+                      <span
+                        key={slot.id}
+                        title={`${slot.mappedSource} (${slot.mappedAt})`}
+                        className="rounded-md border border-teal-700 bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-950"
+                      >
+                        {slot.label}
+                      </span>
+                    ))}
+                  </dd>
+                </div>
+              )}
+              {simMeta?.verificationStatus && (
+                <div>
+                  <dt className="font-semibold text-slate-600">Sheet status</dt>
+                  <dd>
+                    {simMeta.verificationStatus}
+                    {simMeta.capacityEstimated === 'YES' ? ' · Rough estimated capacity' : ''}
+                    {simMeta.sourceNote ? ` (${simMeta.sourceNote})` : ''}
+                  </dd>
+                </div>
+              )}
+              {item.zone.verifiedAt && (
+                <div>
+                  <dt className="font-semibold text-slate-600">Reference date</dt>
+                  <dd>{item.zone.verifiedAt}</dd>
+                </div>
+              )}
+            </dl>
+          </details>
 
           {simulationMode && item.isOpen && onChangeSlotDuration && (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm">
@@ -335,7 +347,7 @@ export function ZoneSheet({
                 id="slot-duration-select"
                 value={slotDurationSeconds}
                 onChange={(e) => onChangeSlotDuration(Number(e.target.value))}
-                className="min-h-10 rounded-lg border border-indigo-300 bg-white px-2.5 text-sm font-semibold text-slate-900"
+                className="min-h-11 rounded-lg border border-indigo-300 bg-white px-2.5 text-sm font-semibold text-slate-900"
               >
                 <option value={15}>15 sec (quick expiry)</option>
                 <option value={30}>30 sec</option>

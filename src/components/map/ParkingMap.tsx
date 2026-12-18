@@ -10,7 +10,7 @@ import {
 } from 'maplibre-gl';
 import type { LiveFix } from '@/hooks/useLocation';
 import { encodeGeohash6 } from '@/lib/geo/geohash';
-import { MAP_STYLE_URL, NAGPUR_CENTER } from '@/lib/map/config';
+import { FALLBACK_GLYPH_URL, MAP_STYLE_URL, NAGPUR_CENTER } from '@/lib/map/config';
 import { stateLabel } from '@/lib/zones/filterAndRank';
 import { getMappedSlotsForGroup, type LatLng, type RankedZone } from '@/lib/zones/types';
 
@@ -107,6 +107,10 @@ export function ParkingMap({
     const map = new MapLibreMap({
       container: containerRef.current,
       style: MAP_STYLE_URL,
+      transformStyle: (_previousStyle, nextStyle) => ({
+        ...nextStyle,
+        glyphs: FALLBACK_GLYPH_URL,
+      }),
       center: [NAGPUR_CENTER.lng, NAGPUR_CENTER.lat],
       zoom: 16,
       pitch: view3DRef.current ? 52 : 0,
@@ -127,6 +131,15 @@ export function ParkingMap({
     };
 
     map.on('load', () => {
+      map.on('styleimagemissing', (event) => {
+        if (!map.hasImage(event.id)) {
+          map.addImage(event.id, {
+            width: 1,
+            height: 1,
+            data: new Uint8Array([0, 0, 0, 0]),
+          });
+        }
+      });
       // Soft 3D context buildings from OpenFreeMap when available
       if (map.getSource('openmaptiles') && !map.getLayer('parkpulse-3d-buildings')) {
         try {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { useSheetSwipeDown } from '@/hooks/useSheetSwipeDown';
 
 interface HowItWorksDialogProps {
   open: boolean;
@@ -32,6 +33,7 @@ const GUIDE_STEPS = [
 
 export function HowItWorksDialog({ open, onClose }: HowItWorksDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const swipeDown = useSheetSwipeDown(onClose);
   const closeRef = useRef(onClose);
 
   useEffect(() => {
@@ -61,8 +63,11 @@ export function HowItWorksDialog({ open, onClose }: HowItWorksDialogProps) {
       ref={dialogRef}
       closedby="any"
       aria-labelledby="guide-title"
-      className="fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl sm:inset-0 sm:m-auto sm:rounded-2xl"
+      className="sheet-shell fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-slate-200 bg-white px-5 pt-2 text-slate-900 shadow-2xl sm:inset-0 sm:m-auto sm:rounded-2xl"
+      onPointerDown={swipeDown.onPointerDown}
+      onPointerUp={swipeDown.onPointerUp}
     >
+      <div aria-hidden="true" className="sheet-grabber" />
       <div className="flex items-center justify-between gap-3">
         <h1 id="guide-title" className="text-xl font-bold text-slate-950">
           How ParkPulse works

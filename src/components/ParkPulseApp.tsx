@@ -31,7 +31,7 @@ import {
   formatReportAge,
   stateLabel,
 } from '@/lib/zones/filterAndRank';
-import { VEHICLE_OPTIONS, type LatLng, type RankedZone, type VehicleClass } from '@/lib/zones/types';
+import { type LatLng, type RankedZone, type VehicleClass } from '@/lib/zones/types';
 import { ParkingMap } from './map/ParkingMap';
 import { VehiclePicker } from './onboarding/VehiclePicker';
 import { ArrivalPrompt } from './prompts/ArrivalPrompt';
@@ -126,6 +126,9 @@ export function ParkPulseApp() {
   const [pickerModalOpen, setPickerModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [recommendationsCollapsed, setRecommendationsCollapsed] = useState(false);
+  const [destinationQuery, setDestinationQuery] = useState('');
   const [signInOpen, setSignInOpen] = useState(false);
   const [signInReason, setSignInReason] = useState<string | null>(null);
   const [isPassenger, setIsPassenger] = useState(false);
@@ -153,6 +156,15 @@ export function ParkPulseApp() {
     if (pickerModalOpen && !dlg.open) dlg.showModal();
     else if (!pickerModalOpen && dlg.open) dlg.close();
   }, [pickerModalOpen]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMoreOpen(false);
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [moreOpen]);
 
   const simulationMode = simState.enabled;
 
@@ -323,6 +335,21 @@ export function ParkPulseApp() {
     }));
     setRecenterSignal((n) => n + 1);
   }, []);
+
+  const handleDestinationSearch = useCallback(() => {
+    const query = destinationQuery.trim().toLowerCase();
+    if (!query) return;
+    const preset =
+      NAGPUR_PRESETS.find((item) => item.label.toLowerCase().includes(query)) ??
+      NAGPUR_PRESETS.find((item) => item.id.includes(query));
+    if (!preset) {
+      setSimStatus(`No saved Nagpur destination matches "${destinationQuery.trim()}".`);
+      return;
+    }
+    handlePresetChange(preset.id);
+    setDestination(preset.coords);
+    setMode('near_destination');
+  }, [destinationQuery, handlePresetChange]);
 
   const handleRoleChange = useCallback((role: SimRole) => {
     writeSimState((prev) => ({ ...prev, role }));
@@ -519,8 +546,6 @@ export function ParkPulseApp() {
   const effectiveRole = simulationMode ? simState.role : auth.user ? auth.role : 'GUEST';
   const isSignedIn = effectiveRole !== 'GUEST';
   const hasDemoZones = discovery.visibleZones.some((z) => z.zone.isDemo);
-  const vehicleShortLabel =
-    VEHICLE_OPTIONS.find((v) => v.value === vehicle)?.shortLabel ?? 'Vehicle';
 
   const simParkedRecord: ParkedSpotRecord | null = simState.session
     ? {
@@ -577,57 +602,106 @@ export function ParkPulseApp() {
       </main>
 
       {/* Single clean floating Top Bar */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-10 p-3">
-        <div className="pointer-events-auto mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white/95 px-3 py-2 shadow-lg backdrop-blur-xs">
-          <div className="flex items-center gap-2">
-            <h1 className="text-lg font-bold tracking-tight text-slate-950">ParkPulse</h1>
+      <header className="safe-header pointer-events-none fixed inset-x-0 top-0 z-10">
+        <div className="pulse-header pointer-events-auto mx-auto flex max-w-[1500px] items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white/95 px-3 py-2 shadow-lg backdrop-blur-xs">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="pulse-brand-mark" aria-hidden="true">P</span>
+            <div className="min-w-0">
+              <h1 className="text-lg leading-none font-bold tracking-tight text-slate-950">ParkPulse</h1>
+              <p className="mt-1 hidden text-[11px] leading-none text-slate-500 sm:block">Nagpur parking finder</p>
+            </div>
             {hasDemoZones && (
-              <span className="rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">
-                Demo data
+              <span className="pulse-demo-chip inline-block rounded-md px-2 py-1 text-[11px] font-semibold">
+                {simulationMode ? 'Simulation only' : 'Demo data'}
               </span>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <form
+            role="search"
+            onSubmit={(event) => {
+              event.preventDefault();
+              handleDestinationSearch();
+            }}
+            className="pulse-header-search hidden min-h-11 min-w-[240px] max-w-[380px] flex-1 items-center rounded-lg border border-slate-300 bg-slate-50 px-3 text-sm text-slate-600 lg:flex"
+          >
+            <span aria-hidden="true" className="mr-2">⌕</span>
+            <input
+              aria-label="Destination search"
+              value={destinationQuery}
+              onChange={(event) => setDestinationQuery(event.target.value)}
+              placeholder="Search destination or landmark"
+              className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-slate-500"
+            />
+          </form>
+
+          <div className="relative flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setPickerModalOpen(true)}
-              className="min-h-11 rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm font-semibold text-slate-900 hover:bg-slate-100"
+              onClick={() => setSettingsOpen(true)}
+              className="pulse-demo-chip hidden min-h-11 items-center gap-2 rounded-lg px-3 text-xs font-semibold sm:flex"
             >
-              {vehicleShortLabel}
+              <span className="h-2 w-2 rounded-full bg-amber-600" aria-hidden="true" />
+              {simulationMode ? 'Demo mode' : 'Live / DB'}
             </button>
 
-            {simulationMode && (
-              <select
-                aria-label="Nagpur area"
-                value={simState.presetId}
-                onChange={(e) => handlePresetChange(e.target.value)}
-                className="min-h-11 rounded-xl border border-slate-300 bg-slate-50 px-2.5 text-sm font-semibold text-slate-900"
-              >
-                {NAGPUR_PRESETS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-                {simState.presetId === 'custom' && <option value="custom">Custom spot</option>}
-              </select>
-            )}
-
             <button
               type="button"
-              onClick={() => setGuideOpen(true)}
-              className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 hover:bg-slate-100"
+              onClick={() => setMoreOpen((open) => !open)}
+              aria-label="Language"
+              className="hidden min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-2 text-xs font-bold text-slate-800 md:flex"
             >
-              Guide
+              EN
             </button>
 
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className="min-h-11 rounded-xl bg-slate-900 px-3 text-sm font-semibold text-white hover:bg-slate-800"
+              className="hidden min-h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 md:flex"
             >
-              Controls
+              <span aria-hidden="true">◎</span>
+              {effectiveRole === 'GUEST' ? 'Guest' : effectiveRole === 'ATTENDANT' ? 'Attendant' : effectiveRole === 'ADMIN' ? 'Admin' : 'Driver'}
             </button>
+
+            <button
+              type="button"
+              onClick={() => setMoreOpen((open) => !open)}
+              aria-expanded={moreOpen}
+              aria-haspopup="menu"
+              className="min-h-11 min-w-11 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 hover:bg-slate-100"
+            >
+              More
+            </button>
+
+            {moreOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-[calc(100%+8px)] w-44 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setGuideOpen(true);
+                  }}
+                  className="min-h-11 w-full rounded-lg px-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-100"
+                >
+                  Guide
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setSettingsOpen(true);
+                  }}
+                  className="min-h-11 w-full rounded-lg px-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-100"
+                >
+                  Controls
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -638,7 +712,7 @@ export function ParkPulseApp() {
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                className="flex min-h-10 items-center gap-2 rounded-full border border-slate-200 bg-white/95 px-3 py-1 text-left text-xs font-medium text-slate-800 shadow-md backdrop-blur-xs"
+                className="flex min-h-11 items-center gap-2 rounded-full border border-slate-200 bg-white/95 px-3 py-1 text-left text-xs font-medium text-slate-800 shadow-md backdrop-blur-xs"
               >
                 <span
                   aria-hidden="true"
@@ -649,7 +723,9 @@ export function ParkPulseApp() {
                   }`}
                 />
                 <span className="truncate">
-                  {latestFeedEvent ? latestFeedEvent.summary : 'Live Nagpur feed active'}
+                  {latestFeedEvent
+                    ? `Simulated feed — ${latestFeedEvent.summary}`
+                    : 'Simulation feed active'}
                 </span>
               </button>
             )}
@@ -670,7 +746,7 @@ export function ParkPulseApp() {
                     setSimStatus(null);
                     arrival.clearStatus();
                   }}
-                  className="shrink-0 underline"
+                  className="min-h-11 shrink-0 rounded-lg px-2 underline"
                 >
                   Dismiss
                 </button>
@@ -683,7 +759,7 @@ export function ParkPulseApp() {
                 <button
                   type="button"
                   onClick={location.requestLocation}
-                  className="min-h-9 rounded-lg bg-emerald-700 px-2.5 font-semibold text-white"
+                  className="min-h-11 rounded-lg bg-emerald-700 px-3 font-semibold text-white"
                 >
                   Allow GPS
                 </button>
@@ -732,8 +808,85 @@ export function ParkPulseApp() {
         </div>
       </header>
 
+      <form
+        role="search"
+        className="pulse-mobile-search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          handleDestinationSearch();
+        }}
+      >
+        <span aria-hidden="true">⌕</span>
+        <input
+          aria-label="Destination search"
+          value={destinationQuery}
+          onChange={(event) => setDestinationQuery(event.target.value)}
+          placeholder="Search destination or landmark"
+        />
+      </form>
+
+      {simulationMode && (
+        <nav aria-label="Nagpur area" className="pulse-area-rail">
+          {NAGPUR_PRESETS.map((preset) => (
+            <button
+              type="button"
+              key={preset.id}
+              aria-pressed={simState.presetId === preset.id}
+              onClick={() => handlePresetChange(preset.id)}
+            >
+              {preset.label.split(' (')[0]}
+            </button>
+          ))}
+        </nav>
+      )}
+
+      <div className="pulse-map-overview" aria-label="Parking overview">
+        <div>
+          <b>{discovery.visibleZones.reduce((sum, item) => sum + (item.isOpen ? item.spaces : 0), 0)}</b>
+          <small>Reported capacity</small>
+        </div>
+        <i aria-hidden="true" />
+        <div>
+          <b>{discovery.visibleZones.filter((item) => item.isOpen).length}</b>
+          <small>Open zones</small>
+        </div>
+        <i aria-hidden="true" />
+        <div>
+          <b>{discovery.recommendations[0] ? formatDistance(discovery.recommendations[0].driveMetres) : '—'}</b>
+          <small>Best distance</small>
+        </div>
+      </div>
+
+      <nav aria-label="Primary" className="pulse-mobile-nav">
+        <button
+          type="button"
+          aria-current="page"
+          onClick={() => setMode('near_me')}
+          className={mode === 'near_me' ? 'is-active' : ''}
+        >
+          <span aria-hidden="true">⌖</span>
+          <small>Map</small>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode('near_destination')}
+          className={mode === 'near_destination' ? 'is-active' : ''}
+        >
+          <span aria-hidden="true">◇</span>
+          <small>Destination</small>
+        </button>
+        <button type="button" onClick={() => setGuideOpen(true)}>
+          <span aria-hidden="true">i</span>
+          <small>Guide</small>
+        </button>
+        <button type="button" onClick={() => setSettingsOpen(true)}>
+          <span aria-hidden="true">☰</span>
+          <small>Controls</small>
+        </button>
+      </nav>
+
       {/* Single clean floating Bottom Action Card (one step at a time) */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10 p-3">
+      <div className="safe-bottom pointer-events-none fixed inset-x-0 bottom-0 z-10">
         <div className="pointer-events-auto mx-auto max-w-3xl">
           {activeParkedSpot ? (
             <ParkedBar
@@ -772,23 +925,37 @@ export function ParkPulseApp() {
           ) : (
             <section
               aria-label="Recommended parking zones"
-              className="rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-2xl backdrop-blur-xs"
+              className="pulse-discovery-panel rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-2xl backdrop-blur-xs"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">
-                    Step 1 of 4 · Pick a legal parking spot
-                  </p>
-                  <p className="text-xs text-slate-600">
+                  <h2 className="text-lg font-bold text-slate-950">Find parking</h2>
+                  {!recommendationsCollapsed && <p className="text-xs text-slate-600">
                     {mode === 'near_destination'
                       ? destination
-                        ? 'Ranked by walk to your destination pin. Tap map to move pin.'
+                        ? 'Ranked by walk to your destination pin.'
                         : 'Tap anywhere on the map to drop your destination pin.'
-                      : 'Tap a card below or any 3D block on the map.'}
-                  </p>
+                      : 'Park on a side street. Keep main roads clear.'}
+                  </p>}
                 </div>
 
                 <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSettingsOpen(true)}
+                    className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900"
+                  >
+                    Filters
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRecommendationsCollapsed((collapsed) => !collapsed)}
+                    aria-expanded={!recommendationsCollapsed}
+                    aria-label={recommendationsCollapsed ? 'Expand parking recommendations' : 'Collapse parking recommendations'}
+                    className="min-h-11 min-w-11 rounded-xl border border-slate-200 bg-white px-2 text-sm font-bold text-slate-900"
+                  >
+                    {recommendationsCollapsed ? '↑' : '↓'}
+                  </button>
                   <div
                     role="group"
                     aria-label="Search focus"
@@ -798,7 +965,7 @@ export function ParkPulseApp() {
                       type="button"
                       onClick={() => setMode('near_me')}
                       aria-pressed={mode === 'near_me'}
-                      className={`min-h-9 rounded-lg px-2.5 text-xs font-semibold ${
+                      className={`min-h-11 rounded-lg px-2.5 text-xs font-semibold ${
                         mode === 'near_me' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-700'
                       }`}
                     >
@@ -808,7 +975,7 @@ export function ParkPulseApp() {
                       type="button"
                       onClick={() => setMode('near_destination')}
                       aria-pressed={mode === 'near_destination'}
-                      className={`min-h-9 rounded-lg px-2.5 text-xs font-semibold ${
+                      className={`min-h-11 rounded-lg px-2.5 text-xs font-semibold ${
                         mode === 'near_destination'
                           ? 'bg-white text-slate-950 shadow-xs'
                           : 'text-slate-700'
@@ -818,27 +985,66 @@ export function ParkPulseApp() {
                     </button>
                   </div>
 
-                  {simulationMode && discovery.recommendations.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleAutoSimulateTrip}
-                      className="min-h-10 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white hover:bg-emerald-800"
-                    >
-                      Simulate trip
-                    </button>
-                  )}
                 </div>
               </div>
 
-              {!simulationMode && zonesLoading && discovery.visibleZones.length === 0 ? (
-                <p className="py-3 text-base text-slate-700">Loading verified zones…</p>
-              ) : discovery.recommendations.length === 0 ? (
-                <p className="py-3 text-base font-medium text-slate-800">
-                  We have no verified parking here yet.
-                </p>
-              ) : (
-                <ul className="mt-2.5 grid gap-2 sm:grid-cols-3">
-                  {discovery.recommendations.map((item) => {
+              {!recommendationsCollapsed && (
+                <div className="pulse-finder-actions">
+                  <div role="group" aria-label="Vehicle type" className="pulse-vehicle-grid">
+                    {[
+                      { value: 'TWO_WHEELER' as VehicleClass, label: 'Two-wheeler', icon: '2W' },
+                      { value: 'HATCHBACK' as VehicleClass, label: 'Car', icon: 'Car' },
+                      { value: 'SUV' as VehicleClass, label: 'SUV', icon: 'SUV' },
+                    ].map((option) => {
+                      const activeVehicle =
+                        option.value === 'HATCHBACK'
+                          ? vehicle !== 'TWO_WHEELER' && vehicle !== 'SUV'
+                          : vehicle === option.value;
+                      return (
+                        <button
+                          type="button"
+                          key={option.value}
+                          aria-pressed={activeVehicle}
+                          onClick={() => handleSelectVehicle(option.value)}
+                        >
+                          <span aria-hidden="true">{option.icon}</span>
+                          <small>{option.label}</small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {discovery.recommendations.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (simulationMode) handleAutoSimulateTrip();
+                        else setSelectedZoneId(discovery.recommendations[0].zone.id);
+                      }}
+                      className="pulse-find-button"
+                    >
+                      Find best parking
+                      <span aria-hidden="true">→</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {!recommendationsCollapsed && (
+                <>
+                  {!simulationMode && zonesLoading && discovery.visibleZones.length === 0 ? (
+                    <p className="py-3 text-base text-slate-700">Loading verified zones…</p>
+                  ) : discovery.recommendations.length === 0 ? (
+                    <p className="py-3 text-base font-medium text-slate-800">
+                      We have no verified parking here yet.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="pulse-nearby-heading">
+                        <b>Nearby parking</b>
+                        <span>Best match</span>
+                      </div>
+                      <ul className="mt-2 grid auto-cols-[85%] grid-flow-col snap-x snap-mandatory gap-2 overflow-x-auto pb-1 sm:grid-flow-row sm:grid-cols-1">
+                      {discovery.recommendations.map((item) => {
                     const label = stateLabel(
                       item.availability?.state ?? null,
                       item.availability?.p ?? null,
@@ -876,13 +1082,16 @@ export function ParkPulseApp() {
                         </button>
                       </li>
                     );
-                  })}
-                </ul>
-              )}
+                      })}
+                      </ul>
+                    </>
+                  )}
 
-              <p className="mt-2 text-center text-[11px] text-slate-500">
-                Follow signs on the road. ParkPulse cannot guarantee a space.
-              </p>
+                  <p className="mt-2 text-center text-[11px] text-slate-500">
+                    Follow signs on the road. ParkPulse cannot guarantee a space.
+                  </p>
+                </>
+              )}
             </section>
           )}
         </div>

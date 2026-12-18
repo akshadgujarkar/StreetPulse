@@ -78,7 +78,7 @@ export function ParkedBar({
           type="button"
           onClick={onDismiss}
           aria-label="Clear parked spot"
-          className="min-h-10 rounded-lg px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+          className="min-h-11 min-w-11 rounded-lg px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
         >
           Dismiss
         </button>

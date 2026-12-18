@@ -104,16 +104,17 @@ test.describe('ParkPulse core flows', () => {
     await expect(page.getByRole('heading', { name: 'Choose your vehicle' })).toBeVisible();
     await page.getByRole('button', { name: 'Two-wheeler' }).click();
 
-    await expect(page.getByText('Demo data').first()).toBeVisible();
-    await expect(page.getByLabel('Nagpur area')).toBeVisible();
+    await expect(page.getByText('Simulation only').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Dharampeth' })).toBeVisible();
 
     // Verify How It Works guide opens cleanly
-    await page.getByRole('button', { name: 'Guide' }).click();
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Guide' }).click();
     await expect(page.getByRole('heading', { name: 'How ParkPulse works' })).toBeVisible();
     await page.getByRole('button', { name: 'Got it' }).click();
 
     // Switch static area preset to Dharampeth (Law College)
-    await page.getByLabel('Nagpur area').selectOption('dharampeth');
+    await page.getByRole('button', { name: 'Dharampeth' }).click();
     await expect(page.getByRole('button', { name: /Jagat Plaza Parking Lot/ })).toBeVisible();
 
     // Open sheet, verify zone-polygon mapping label, submit report, and run full trip -> Parked -> End timer -> Expiry notification -> I am leaving
@@ -137,7 +138,8 @@ test.describe('ParkPulse core flows', () => {
     await expect(page.getByText(/zone availability updated in the live Nagpur feed/).first()).toBeVisible();
 
     // Open Controls dialog and switch to static Nagpur Proxy fallback dataset
-    await page.getByRole('button', { name: 'Controls' }).click();
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Controls' }).click();
     await page.getByRole('button', { name: /Excel \(25 Nagpur zones\)/ }).click();
     await page.getByRole('button', { name: 'Close' }).click();
     await expect(page.getByRole('button', { name: /Proxy Hub:/ }).first()).toBeVisible();
@@ -162,7 +164,7 @@ test.describe('ParkPulse core flows', () => {
     await expect(sheet.getByText(/last report 3 min ago/)).toBeVisible();
     await sheet.getByRole('button', { name: 'Close' }).click();
 
-    await page.getByRole('button', { name: '2-Wheeler' }).click();
+    await page.getByRole('button', { name: 'Two-wheeler' }).click();
     await page.getByRole('button', { name: 'SUV' }).click();
     await expect(page.getByRole('button', { name: /Demo: Tekdi Road Bay/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /Demo: Zero Mile North Curb/ })).toHaveCount(0);
