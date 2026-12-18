@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useArrivalPrompt, type ParkedSpotRecord } from '@/hooks/useArrivalPrompt';
 import { useAuth } from '@/hooks/useAuth';
@@ -605,7 +606,13 @@ export function ParkPulseApp() {
       <header className="safe-header pointer-events-none fixed inset-x-0 top-0 z-10">
         <div className="pulse-header pointer-events-auto mx-auto flex max-w-[1500px] items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white/95 px-3 py-2 shadow-lg backdrop-blur-xs">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="pulse-brand-mark" aria-hidden="true">P</span>
+            <Image
+              src="/header-pin.svg"
+              alt=""
+              width={34}
+              height={39}
+              className="h-9 w-8 shrink-0 object-contain min-[741px]:h-[39px] min-[741px]:w-[34px]"
+            />
             <div className="min-w-0">
               <h1 className="text-lg leading-none font-bold tracking-tight text-slate-950">ParkPulse</h1>
               <p className="mt-1 hidden text-[11px] leading-none text-slate-500 sm:block">Nagpur parking finder</p>
@@ -869,19 +876,32 @@ export function ParkPulseApp() {
         </button>
         <button
           type="button"
-          onClick={() => setMode('near_destination')}
-          className={mode === 'near_destination' ? 'is-active' : ''}
+          onClick={() => activeParkedSpot && setSimStatus(activeParkedSpot.zoneName)}
+          className={activeParkedSpot ? 'is-active' : ''}
         >
-          <span aria-hidden="true">◇</span>
-          <small>Destination</small>
+          <span aria-hidden="true">▣</span>
+          <small>Pass</small>
         </button>
-        <button type="button" onClick={() => setGuideOpen(true)}>
-          <span aria-hidden="true">i</span>
-          <small>Guide</small>
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard?.writeText(window.location.href).catch(() => undefined);
+            setSimStatus('Map link copied.');
+          }}
+        >
+          <span aria-hidden="true">↥</span>
+          <small>Share</small>
         </button>
-        <button type="button" onClick={() => setSettingsOpen(true)}>
-          <span aria-hidden="true">☰</span>
-          <small>Controls</small>
+        <button
+          type="button"
+          onClick={() => {
+            if (!simulationMode) writeSimState((prev) => ({ ...prev, enabled: true }));
+            setGuideOpen(true);
+          }}
+          className="pulse-mobile-live"
+        >
+          <span aria-hidden="true">▶</span>
+          <small>Live Demo</small>
         </button>
       </nav>
 
@@ -992,10 +1012,10 @@ export function ParkPulseApp() {
                 <div className="pulse-finder-actions">
                   <div role="group" aria-label="Vehicle type" className="pulse-vehicle-grid">
                     {[
-                      { value: 'TWO_WHEELER' as VehicleClass, label: 'Two-wheeler', icon: '2W' },
-                      { value: 'HATCHBACK' as VehicleClass, label: 'Car', icon: 'Car' },
-                      { value: 'SUV' as VehicleClass, label: 'SUV', icon: 'SUV' },
-                    ].map((option) => {
+                      { value: 'TWO_WHEELER' as VehicleClass, label: 'Two-wheeler' },
+                      { value: 'HATCHBACK' as VehicleClass, label: 'Car' },
+                      { value: 'SUV' as VehicleClass, label: 'SUV' },
+                    ].map((option, index) => {
                       const activeVehicle =
                         option.value === 'HATCHBACK'
                           ? vehicle !== 'TWO_WHEELER' && vehicle !== 'SUV'
@@ -1007,7 +1027,11 @@ export function ParkPulseApp() {
                           aria-pressed={activeVehicle}
                           onClick={() => handleSelectVehicle(option.value)}
                         >
-                          <span aria-hidden="true">{option.icon}</span>
+                          <span
+                            aria-hidden="true"
+                            className="pulse-vehicle-icon"
+                            style={{ backgroundPosition: `${index * 50}% center` }}
+                          />
                           <small>{option.label}</small>
                         </button>
                       );

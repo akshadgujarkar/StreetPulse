@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 36">
+  <defs>
+    <linearGradient id="paint" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset=".57" stop-color="#f5f7fa"/><stop offset="1" stop-color="#a3afbe"/>
+    </linearGradient>
+    <g id="wheel"><circle r="5.8" fill="#202631"/><circle r="3.2" fill="#c8d1da"/><circle r="1.5" fill="#687382"/></g>
+    <ellipse id="shadow" cx="32" cy="31" rx="28" ry="2" fill="#10192a" opacity=".12"/>
+    <g id="car">
+      <use href="#shadow"/>
+      <path d="M4 25V15l8-1 8-6q3-2 8-2h9q4 0 7 3l7 6 7 2q3 1 3 5v4l-5 1H7Z" fill="url(#paint)" stroke="#273445" stroke-width="1.4"/>
+      <path fill="#233548" d="m15 15 7-6 7-1v7zm16 0V8h6q3 0 6 3l4 4Z"/>
+      <path fill="#7995aa" d="m20 14 7-5h2l-5 5zm13 0 5-5 3 1-4 4Z"/>
+      <path d="M5 17h5v3H5z" fill="#f25435"/><path d="m53 18 6 1v2h-4z" fill="#fabb22"/>
+      <path stroke="#46505c" stroke-width="1.5" d="M22 25h21m-11-7h4"/>
+      <use href="#wheel" x="15" y="26"/><use href="#wheel" x="50" y="26"/>
+    </g>
+  </defs>
+  <use href="#shadow"/><use href="#wheel" x="15" y="26"/><use href="#wheel" x="49" y="26"/>
+  <g stroke="#202631" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="m15 26 12-3h10l7-9 5 12M43 13l-4-7h-5" fill="none"/>
+    <path d="M7 21q2-8 10-8h7l6 8h4l6-12h6l-5 9-5 6H23l-3-3Z" fill="#ffb32f"/>
+    <path d="M10 12h14l2 3H12zM40 8l5-2 1 4h-6Z" fill="#283647"/>
+    <path d="M43 21q6-6 12 0" fill="#ffb32f"/>
+  </g>
+  <use href="#car" x="64"/><path d="M68 21h57v3H68Z" fill="#f6ad16"/>
+  <use href="#car" x="128"/><path d="M132 21h57v3H132Z" fill="#17aa7b"/>
+  <circle cx="160" cy="18" r="8" fill="#00845b" stroke="#fff"/>
+  <path d="m162 11-7 8h5l-2 6 7-9h-5Z" fill="white"/>
+</svg>

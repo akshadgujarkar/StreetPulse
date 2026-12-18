@@ -299,6 +299,21 @@ dialog[open] {
   font-weight: 800;
 }
 
+.pulse-vehicle-grid .pulse-vehicle-icon {
+  display: block;
+  width: 54px;
+  height: 31px;
+  min-width: 54px;
+  background-image: url('/parking-vehicles.svg');
+  background-size: 300% auto;
+  background-repeat: no-repeat;
+  transition: transform 0.17s;
+}
+
+.pulse-vehicle-grid button[aria-pressed="true"] .pulse-vehicle-icon {
+  transform: translateY(-2px);
+}
+
 .pulse-find-button {
   display: flex;
   min-height: 52px;
@@ -533,5 +548,13 @@ dialog[open] {
 
   .pulse-mobile-nav button.is-active > span {
     background: var(--pulse-pale-blue);
+  }
+
+  .pulse-mobile-nav button.pulse-mobile-live {
+    color: #a54b10;
+  }
+
+  .pulse-mobile-nav button.pulse-mobile-live > span {
+    color: #a54b10;
   }
 }

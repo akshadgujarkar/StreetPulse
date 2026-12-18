@@ -31,6 +31,7 @@ interface ParkingMapProps {
 }
 
 const ZONES_SOURCE = 'parkpulse-zones';
+const ZONE_PINS_SOURCE = 'parkpulse-zone-pins';
 const MAPPED_SLOTS_SOURCE = 'parkpulse-mapped-slots';
 const USER_SOURCE = 'parkpulse-user';
 const ACCURACY_SOURCE = 'parkpulse-accuracy';
@@ -317,6 +318,67 @@ export function ParkingMap({
         },
       });
 
+      map.addSource(ZONE_PINS_SOURCE, {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      });
+
+      map.addLayer({
+        id: 'parkpulse-zone-pins-selected',
+        type: 'circle',
+        source: ZONE_PINS_SOURCE,
+        filter: ['boolean', ['get', 'selected'], false],
+        paint: {
+          'circle-radius': 20,
+          'circle-color': '#ffffff',
+          'circle-opacity': 0.92,
+          'circle-stroke-color': '#153b63',
+          'circle-stroke-width': 3,
+        },
+      });
+
+      map.addLayer({
+        id: 'parkpulse-zone-pins',
+        type: 'circle',
+        source: ZONE_PINS_SOURCE,
+        paint: {
+          'circle-radius': 16,
+          'circle-color': [
+            'match',
+            ['get', 'visualKey'],
+            'LIKELY_FREE',
+            '#087444',
+            'MAY_BE_TIGHT',
+            '#a85600',
+            'LIKELY_FULL',
+            '#b91c32',
+            'CLOSED',
+            '#465b70',
+            '#64748b',
+          ],
+          'circle-stroke-color': '#ffffff',
+          'circle-stroke-width': 2.5,
+        },
+      });
+
+      map.addLayer({
+        id: 'parkpulse-zone-pins-count',
+        type: 'symbol',
+        source: ZONE_PINS_SOURCE,
+        layout: {
+          'text-field': ['get', 'spacesText'],
+          'text-size': 11,
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
+          'text-anchor': 'center',
+        },
+        paint: {
+          'text-color': '#ffffff',
+          'text-halo-color': '#153b63',
+          'text-halo-width': 0.35,
+        },
+      });
+
       // Individual mapped slots layer — populated ONLY for zones with mappedSlots records
       map.addSource(MAPPED_SLOTS_SOURCE, {
         type: 'geojson',
@@ -407,9 +469,27 @@ export function ParkingMap({
 
     map.on('moveend', emitCenter);
 
+    map.on('mouseenter', 'parkpulse-zone-pins', () => {
+      map.getCanvas().style.cursor = 'pointer';
+    });
+    map.on('mouseleave', 'parkpulse-zone-pins', () => {
+      map.getCanvas().style.cursor = '';
+    });
+    map.on('mouseenter', 'parkpulse-zone-pins-selected', () => {
+      map.getCanvas().style.cursor = 'pointer';
+    });
+    map.on('mouseleave', 'parkpulse-zone-pins-selected', () => {
+      map.getCanvas().style.cursor = '';
+    });
+
     map.on('click', (e: MapMouseEvent) => {
       const hits = map.queryRenderedFeatures(e.point, {
-        layers: ['parkpulse-zones-fill', 'parkpulse-zones-3d'],
+        layers: [
+          'parkpulse-zone-pins',
+          'parkpulse-zone-pins-selected',
+          'parkpulse-zones-fill',
+          'parkpulse-zones-3d',
+        ],
       });
       if (hits.length > 0) {
         const zoneId = hits[0].properties?.zoneId;
@@ -509,6 +589,32 @@ export function ParkingMap({
         };
       }),
     });
+
+    const pinsSrc = map.getSource(ZONE_PINS_SOURCE) as GeoJSONSource | undefined;
+    if (pinsSrc) {
+      pinsSrc.setData({
+        type: 'FeatureCollection',
+        features: visibleZones
+          .filter((item) => item.isOpen)
+          .map((item) => ({
+            type: 'Feature' as const,
+            properties: {
+              zoneId: item.zone.id,
+              visualKey: zoneVisualKey(item),
+              selected: item.zone.id === selectedZoneId,
+              spacesText:
+                item.availability?.state === 'LIKELY_FULL'
+                  ? '0'
+                  : String(item.spaces),
+              zoneName: item.zone.name,
+            },
+            geometry: {
+              type: 'Point' as const,
+              coordinates: [item.center.lng, item.center.lat],
+            },
+          })),
+      });
+    }
 
     const slotsSrc = map.getSource(MAPPED_SLOTS_SOURCE) as GeoJSONSource | undefined;
     if (slotsSrc) {
