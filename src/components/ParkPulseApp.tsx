@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useArrivalPrompt, type ParkedSpotRecord } from '@/hooks/useArrivalPrompt';
 import { useAuth } from '@/hooks/useAuth';
@@ -30,6 +31,7 @@ import {
   filterAndRankZones,
   formatDistance,
   formatReportAge,
+  polygonCenter,
   stateLabel,
 } from '@/lib/zones/filterAndRank';
 import { type LatLng, type RankedZone, type VehicleClass } from '@/lib/zones/types';
@@ -46,7 +48,7 @@ const VEHICLE_STORAGE_KEY = 'parkpulse:vehicle:v1';
 const VEHICLE_CHANGE_EVENT = 'parkpulse:vehicle-change';
 const INITIAL_CELL = encodeGeohash6(NAGPUR_CENTER.lat, NAGPUR_CENTER.lng);
 
-const emptySubscribe = () => () => {};
+const emptySubscribe = () => () => { };
 
 function subscribeVehicleStorage(callback: () => void): () => void {
   window.addEventListener('storage', callback);
@@ -104,11 +106,19 @@ function playSlotExpiryChime(): void {
 }
 
 function dotColorClass(state: string | null, isOpen: boolean): string {
-  if (!isOpen) return 'bg-zinc-400';
-  if (state === 'LIKELY_FREE') return 'bg-emerald-600';
-  if (state === 'MAY_BE_TIGHT') return 'bg-amber-500';
-  if (state === 'LIKELY_FULL') return 'bg-rose-600';
-  return 'bg-slate-400';
+  if (!isOpen) return 'bg-neutral-300 ring-1 ring-neutral-400';
+  if (state === 'LIKELY_FREE') return 'bg-neutral-900';
+  if (state === 'MAY_BE_TIGHT') return 'bg-neutral-500';
+  if (state === 'LIKELY_FULL') return 'bg-white ring-2 ring-neutral-900';
+  return 'bg-neutral-400';
+}
+
+function statusPillClasses(state: string | null, isOpen: boolean): string {
+  if (!isOpen) return 'bg-zinc-100 text-zinc-700 border-zinc-200';
+  if (state === 'LIKELY_FREE') return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+  if (state === 'MAY_BE_TIGHT') return 'bg-amber-50 text-amber-900 border-amber-200';
+  if (state === 'LIKELY_FULL') return 'bg-rose-50 text-rose-800 border-rose-200';
+  return 'bg-slate-100 text-slate-700 border-slate-200';
 }
 
 export function ParkPulseApp() {
@@ -130,6 +140,7 @@ export function ParkPulseApp() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [recommendationsCollapsed, setRecommendationsCollapsed] = useState(false);
   const [destinationQuery, setDestinationQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [signInOpen, setSignInOpen] = useState(false);
   const [signInReason, setSignInReason] = useState<string | null>(null);
   const [isPassenger, setIsPassenger] = useState(false);
@@ -337,20 +348,88 @@ export function ParkPulseApp() {
     setRecenterSignal((n) => n + 1);
   }, []);
 
+  const searchSuggestions = useMemo(() => {
+    const q = destinationQuery.trim().toLowerCase();
+    if (!q) {
+      return NAGPUR_PRESETS.slice(0, 5).map((preset) => ({
+        kind: 'preset' as const,
+        id: preset.id,
+        label: preset.label,
+        subtitle: 'Nagpur area',
+        coords: preset.coords,
+      }));
+    }
+    const presetHits = NAGPUR_PRESETS.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) || item.id.toLowerCase().includes(q),
+    ).map((preset) => ({
+      kind: 'preset' as const,
+      id: preset.id,
+      label: preset.label,
+      subtitle: 'Nagpur area',
+      coords: preset.coords,
+    }));
+
+    const zoneHits = activeZones
+      .filter((z) => z.name.toLowerCase().includes(q))
+      .slice(0, 5)
+      .map((z) => ({
+        kind: 'zone' as const,
+        id: z.id,
+        label: z.name,
+        subtitle: z.feeNote || 'Verified parking zone',
+        coords: polygonCenter(z.geometry),
+      }));
+
+    return [...presetHits, ...zoneHits].slice(0, 6);
+  }, [destinationQuery, activeZones]);
+
+  const handleSelectSearchSuggestion = useCallback(
+    (suggestion: {
+      kind: 'preset' | 'zone';
+      id: string;
+      label: string;
+      coords: LatLng;
+    }) => {
+      setSearchFocused(false);
+      setDestinationQuery(suggestion.label);
+      if (suggestion.kind === 'preset') {
+        handlePresetChange(suggestion.id);
+      } else {
+        setSelectedZoneId(suggestion.id);
+        if (simulationMode) {
+          writeSimState((prev) => ({
+            ...prev,
+            presetId: 'custom',
+            staticPosition: suggestion.coords,
+          }));
+          setRecenterSignal((n) => n + 1);
+        }
+      }
+      setDestination(suggestion.coords);
+      setMode('near_destination');
+      setRecommendationsCollapsed(false);
+    },
+    [handlePresetChange, simulationMode],
+  );
+
+  const handleClearSearch = useCallback(() => {
+    setDestinationQuery('');
+    setDestination(null);
+    setMode('near_me');
+    setSearchFocused(false);
+  }, []);
+
   const handleDestinationSearch = useCallback(() => {
     const query = destinationQuery.trim().toLowerCase();
     if (!query) return;
-    const preset =
-      NAGPUR_PRESETS.find((item) => item.label.toLowerCase().includes(query)) ??
-      NAGPUR_PRESETS.find((item) => item.id.includes(query));
-    if (!preset) {
-      setSimStatus(`No saved Nagpur destination matches "${destinationQuery.trim()}".`);
+    const first = searchSuggestions[0];
+    if (!first) {
+      setSimStatus(`No Nagpur area or zone matches "${destinationQuery.trim()}".`);
       return;
     }
-    handlePresetChange(preset.id);
-    setDestination(preset.coords);
-    setMode('near_destination');
-  }, [destinationQuery, handlePresetChange]);
+    handleSelectSearchSuggestion(first);
+  }, [destinationQuery, handleSelectSearchSuggestion, searchSuggestions]);
 
   const handleRoleChange = useCallback((role: SimRole) => {
     writeSimState((prev) => ({ ...prev, role }));
@@ -550,22 +629,21 @@ export function ParkPulseApp() {
 
   const simParkedRecord: ParkedSpotRecord | null = simState.session
     ? {
-        zoneId: simState.session.zoneId,
-        zoneName: simState.session.zoneName,
-        group: simState.session.group,
-        geometry: simState.session.geometry,
-        lat: simState.session.center.lat,
-        lng: simState.session.center.lng,
-        parkedAt: simState.session.startedAtMs,
-      }
+      zoneId: simState.session.zoneId,
+      zoneName: simState.session.zoneName,
+      group: simState.session.group,
+      geometry: simState.session.geometry,
+      lat: simState.session.center.lat,
+      lng: simState.session.center.lng,
+      parkedAt: simState.session.startedAtMs,
+    }
     : null;
 
   const activeParkedSpot = simulationMode ? simParkedRecord : arrival.parkedSpot;
-  const latestFeedEvent = simState.feedEvents[0] ?? null;
 
   if (!hydrated) {
     return (
-      <main className="flex min-h-dvh items-center justify-center bg-slate-50 p-4">
+      <main className="flex min-h-dvh items-center justify-center bg-[#f4f7fb] p-4">
         <p className="text-base font-medium text-slate-700">Loading ParkPulse…</p>
       </main>
     );
@@ -573,17 +651,23 @@ export function ParkPulseApp() {
 
   if (!vehicle) {
     return (
-      <main className="flex min-h-dvh flex-col items-center justify-center bg-slate-100 p-4">
-        <VehiclePicker selected={null} onSelect={handleSelectVehicle} />
-        <p className="mt-4 text-center text-sm text-slate-600">
-          Follow signs on the road. ParkPulse cannot guarantee a space.
-        </p>
+      <main className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-[#f4f7fb] p-4">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:22px_22px] opacity-60"
+        />
+        <div className="relative z-10 flex w-full max-w-md flex-col items-center">
+          <VehiclePicker selected={null} onSelect={handleSelectVehicle} />
+          <p className="mt-4 text-center text-xs font-medium text-slate-600">
+            Follow signs on the road. ParkPulse cannot guarantee a space.
+          </p>
+        </div>
       </main>
     );
   }
 
   return (
-    <div className="relative h-dvh w-full overflow-hidden bg-slate-100">
+    <div className="relative h-dvh w-full overflow-hidden bg-[#f4f7fb]">
       {/* Full-screen 3D Map */}
       <main className="h-full w-full">
         <ParkingMap
@@ -602,72 +686,130 @@ export function ParkPulseApp() {
         />
       </main>
 
-      {/* Single clean floating Top Bar */}
-      <header className="safe-header pointer-events-none fixed inset-x-0 top-0 z-10">
-        <div className="pulse-header pointer-events-auto mx-auto flex max-w-[1500px] items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white/95 px-3 py-2 shadow-lg backdrop-blur-xs">
-          <div className="flex min-w-0 items-center gap-2">
+      {/* Floating Top Bar + Non-overlapping Map Overlay Controls */}
+      <header className="safe-header pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col gap-2">
+        <div className="pulse-header pointer-events-auto relative z-30 mx-auto flex w-full max-w-[1520px] items-center justify-between gap-3 border border-slate-200/90 bg-white/95 px-3 py-2 backdrop-blur-md">
+          <div className="flex min-w-0 items-center gap-2.5">
             <Image
               src="/header-pin.svg"
               alt=""
               width={34}
               height={39}
-              className="h-9 w-8 shrink-0 object-contain min-[741px]:h-[39px] min-[741px]:w-[34px]"
+              className="h-9 w-8 shrink-0 object-contain min-[741px]:h-[38px] min-[741px]:w-[33px]"
             />
             <div className="min-w-0">
-              <h1 className="text-lg leading-none font-bold tracking-tight text-slate-950">ParkPulse</h1>
-              <p className="mt-1 hidden text-[11px] leading-none text-slate-500 sm:block">Nagpur parking finder</p>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg leading-none font-extrabold tracking-tight text-slate-950">
+                  ParkPulse
+                </h1>
+                {hasDemoZones && (
+                  <span className="pulse-demo-chip inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold">
+                    {simulationMode ? 'Simulation only' : 'Demo data'}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 hidden text-[11px] font-medium leading-none text-slate-500 sm:block">
+                Nagpur legal parking finder
+              </p>
             </div>
-            {hasDemoZones && (
-              <span className="pulse-demo-chip inline-block rounded-md px-2 py-1 text-[11px] font-semibold">
-                {simulationMode ? 'Simulation only' : 'Demo data'}
-              </span>
-            )}
           </div>
 
-          <form
-            role="search"
-            onSubmit={(event) => {
-              event.preventDefault();
-              handleDestinationSearch();
-            }}
-            className="pulse-header-search hidden min-h-11 min-w-[240px] max-w-[380px] flex-1 items-center rounded-lg border border-slate-300 bg-slate-50 px-3 text-sm text-slate-600 lg:flex"
-          >
-            <span aria-hidden="true" className="mr-2">⌕</span>
-            <input
-              aria-label="Destination search"
-              value={destinationQuery}
-              onChange={(event) => setDestinationQuery(event.target.value)}
-              placeholder="Search destination or landmark"
-              className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-slate-500"
-            />
-          </form>
+          {/* Desktop Destination / Zone Search Combobox */}
+          <div className="relative hidden min-w-[240px] max-w-[400px] flex-1 md:block">
+            <form
+              role="search"
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleDestinationSearch();
+              }}
+              className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 text-sm text-slate-800 transition focus-within:border-blue-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-600/15"
+            >
+              <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true">
+                <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.452 4.391l3.328 3.329a.75.75 0 1 1-1.06 1.06l-3.329-3.328A7 7 0 0 1 2 9Z" clipRule="evenodd" />
+              </svg>
+              <input
+                aria-label="Destination search"
+                value={destinationQuery}
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => window.setTimeout(() => setSearchFocused(false), 120)}
+                onChange={(event) => {
+                  setDestinationQuery(event.target.value);
+                  setSearchFocused(true);
+                }}
+                placeholder="Search Nagpur area or parking zone…"
+                className="min-w-0 flex-1 bg-transparent font-medium outline-none placeholder:text-slate-400"
+              />
+              {(destinationQuery || destination) && (
+                <button
+                  type="button"
+                  onClick={handleClearSearch}
+                  aria-label="Clear destination search"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-800"
+                >
+                  ×
+                </button>
+              )}
+            </form>
+
+            {searchFocused && searchSuggestions.length > 0 && (
+              <ul
+                role="listbox"
+                aria-label="Search suggestions"
+                className="absolute inset-x-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl"
+              >
+                {searchSuggestions.map((item) => (
+                  <li key={`${item.kind}:${item.id}`}>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleSelectSearchSuggestion(item);
+                      }}
+                      className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition hover:bg-slate-100"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-slate-900">{item.label}</p>
+                        <p className="truncate text-xs text-slate-500">{item.subtitle}</p>
+                      </div>
+                      <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-600">
+                        {item.kind === 'preset' ? 'Area' : 'Zone'}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
 
           <div className="relative flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className="pulse-demo-chip hidden min-h-11 items-center gap-2 rounded-lg px-3 text-xs font-semibold sm:flex"
+              className={`hidden min-h-10 items-center gap-2 rounded-xl border px-3 text-xs font-bold transition sm:flex ${simulationMode
+                ? 'border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100/80'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100/80'
+                }`}
             >
-              <span className="h-2 w-2 rounded-full bg-amber-600" aria-hidden="true" />
+              <span
+                className={`h-2 w-2 rounded-full ${simulationMode ? 'bg-blue-600' : 'bg-emerald-600 live-pulse-dot'}`}
+                aria-hidden="true"
+              />
               {simulationMode ? 'Demo mode' : 'Live / DB'}
             </button>
 
             <button
               type="button"
-              onClick={() => setMoreOpen((open) => !open)}
-              aria-label="Language"
-              className="hidden min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-2 text-xs font-bold text-slate-800 md:flex"
-            >
-              EN
-            </button>
-
-            <button
-              type="button"
               onClick={() => setSettingsOpen(true)}
-              className="hidden min-h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 md:flex"
+              className="hidden min-h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-800 transition hover:bg-slate-100 md:flex"
             >
-              <span aria-hidden="true">◎</span>
-              {effectiveRole === 'GUEST' ? 'Guest' : effectiveRole === 'ATTENDANT' ? 'Attendant' : effectiveRole === 'ADMIN' ? 'Admin' : 'Driver'}
+              <span className="h-2 w-2 rounded-full bg-slate-400" aria-hidden="true" />
+              {effectiveRole === 'GUEST'
+                ? 'Guest'
+                : effectiveRole === 'ATTENDANT'
+                  ? 'Attendant'
+                  : effectiveRole === 'ADMIN'
+                    ? 'Admin'
+                    : 'Driver'}
             </button>
 
             <button
@@ -675,15 +817,18 @@ export function ParkPulseApp() {
               onClick={() => setMoreOpen((open) => !open)}
               aria-expanded={moreOpen}
               aria-haspopup="menu"
-              className="min-h-11 min-w-11 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 hover:bg-slate-100"
+              className="flex min-h-10 min-w-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-900 transition hover:bg-slate-100"
             >
-              More
+              <span>More</span>
+              <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 text-slate-500" aria-hidden="true">
+                <path fillRule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
+              </svg>
             </button>
 
             {moreOpen && (
               <div
                 role="menu"
-                className="absolute right-0 top-[calc(100%+8px)] w-44 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl"
+                className="absolute right-0 top-[calc(100%+8px)] z-30 w-52 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl"
               >
                 <button
                   type="button"
@@ -692,9 +837,10 @@ export function ParkPulseApp() {
                     setMoreOpen(false);
                     setGuideOpen(true);
                   }}
-                  className="min-h-11 w-full rounded-lg px-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-100"
+                  className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-100"
                 >
-                  Guide
+                  <span>Guide</span>
+                  <span className="text-xs text-slate-400">How it works</span>
                 </button>
                 <button
                   type="button"
@@ -703,102 +849,205 @@ export function ParkPulseApp() {
                     setMoreOpen(false);
                     setSettingsOpen(true);
                   }}
-                  className="min-h-11 w-full rounded-lg px-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-100"
+                  className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-100"
                 >
-                  Controls
+                  <span>Controls</span>
+                  <span className="text-xs text-slate-400">Role &amp; dataset</span>
                 </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setPickerModalOpen(true);
+                  }}
+                  className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-100"
+                >
+                  <span>Vehicle type</span>
+                  <span className="text-xs text-slate-400">4 classes</span>
+                </button>
+                {(effectiveRole === 'ATTENDANT' || effectiveRole === 'ADMIN') && (
+                  <Link
+                    href="/attendant"
+                    role="menuitem"
+                    onClick={() => setMoreOpen(false)}
+                    className="flex min-h-11 w-full items-center rounded-xl px-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
+                  >
+                    Attendant view
+                  </Link>
+                )}
+                {effectiveRole === 'ADMIN' && (
+                  <Link
+                    href="/admin"
+                    role="menuitem"
+                    onClick={() => setMoreOpen(false)}
+                    className="flex min-h-11 w-full items-center rounded-xl px-3 text-sm font-semibold text-slate-900 hover:bg-slate-100"
+                  >
+                    Admin editor
+                  </Link>
+                )}
+                <div className="my-1 border-t border-slate-100" />
+                <div className="flex items-center justify-between px-3 py-1.5 text-xs text-slate-500">
+                  <Link href="/privacy" onClick={() => setMoreOpen(false)} className="hover:text-slate-900 hover:underline">
+                    Privacy
+                  </Link>
+                  <Link href="/terms" onClick={() => setMoreOpen(false)} className="hover:text-slate-900 hover:underline">
+                    Terms
+                  </Link>
+                </div>
               </div>
             )}
           </div>
         </div>
 
-        {/* Compact floating status row: live feed pill + 3D/Recentre buttons */}
-        <div className="mx-auto mt-2 flex max-w-4xl items-start justify-between gap-2">
-          <div className="pointer-events-auto flex max-w-[68%] flex-col gap-1.5">
-            {simulationMode && (
+        {/* Mobile Search Bar (flows cleanly below header without fixed magic offsets) */}
+        <div className="pointer-events-auto relative z-20 md:hidden">
+          <form
+            role="search"
+            onSubmit={(event) => {
+              event.preventDefault();
+              handleDestinationSearch();
+            }}
+            className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-slate-200/90 bg-white/95 px-3 text-sm text-slate-800 shadow-md backdrop-blur-md"
+          >
+            <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true">
+              <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.452 4.391l3.328 3.329a.75.75 0 1 1-1.06 1.06l-3.329-3.328A7 7 0 0 1 2 9Z" clipRule="evenodd" />
+            </svg>
+            <input
+              aria-label="Destination search"
+              value={destinationQuery}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => window.setTimeout(() => setSearchFocused(false), 120)}
+              onChange={(event) => {
+                setDestinationQuery(event.target.value);
+                setSearchFocused(true);
+              }}
+              placeholder="Search Nagpur area or zone…"
+              className="min-w-0 flex-1 bg-transparent font-medium outline-none placeholder:text-slate-400"
+            />
+            {(destinationQuery || destination) && (
               <button
                 type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="flex min-h-11 items-center gap-2 rounded-full border border-slate-200 bg-white/95 px-3 py-1 text-left text-xs font-medium text-slate-800 shadow-md backdrop-blur-xs"
+                onClick={handleClearSearch}
+                aria-label="Clear destination search"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
               >
-                <span
-                  aria-hidden="true"
-                  className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                    simState.liveFeedRunning
-                      ? 'bg-emerald-600 text-emerald-600 live-pulse-dot'
-                      : 'bg-slate-400'
-                  }`}
-                />
-                <span className="truncate">
-                  {latestFeedEvent
-                    ? `Simulated feed — ${latestFeedEvent.summary}`
-                    : 'Simulation feed active'}
-                </span>
+                ×
               </button>
             )}
+          </form>
 
-            {(simStatus || arrival.statusMessage) && (
-              <div
-                role={simState.workflowStep === 'expired' ? 'alert' : 'status'}
-                className={`animate-banner flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold shadow-md ${
-                  simState.workflowStep === 'expired'
-                    ? 'border-rose-300 bg-rose-50 text-rose-950'
+          {searchFocused && searchSuggestions.length > 0 && (
+            <ul
+              role="listbox"
+              aria-label="Search suggestions"
+              className="absolute inset-x-0 top-[calc(100%+4px)] z-30 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl"
+            >
+              {searchSuggestions.map((item) => (
+                <li key={`m:${item.kind}:${item.id}`}>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleSelectSearchSuggestion(item);
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left hover:bg-slate-100"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-slate-900">{item.label}</p>
+                      <p className="truncate text-xs text-slate-500">{item.subtitle}</p>
+                    </div>
+                    <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                      {item.kind === 'preset' ? 'Area' : 'Zone'}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* Non-overlapping top overlay row: area rail + live status banners on left, 3D/Recentre on right */}
+        <div className="pulse-top-overlay-row relative z-10 mx-auto flex w-full max-w-[1520px] items-start justify-between gap-3">
+          <div className="pointer-events-auto flex min-w-0 flex-1 flex-col items-start gap-2">
+            {simulationMode && (
+              <nav aria-label="Nagpur area" className="pulse-area-rail max-w-full">
+                {NAGPUR_PRESETS.map((preset) => (
+                  <button
+                    type="button"
+                    key={preset.id}
+                    aria-pressed={simState.presetId === preset.id}
+                    onClick={() => handlePresetChange(preset.id)}
+                  >
+                    {preset.label.split(' (')[0]}
+                  </button>
+                ))}
+              </nav>
+            )}
+
+            <div className="flex max-w-full flex-col items-start gap-1.5 sm:max-w-lg">
+              {(simStatus || arrival.statusMessage) && (
+                <div
+                  role={simState.workflowStep === 'expired' ? 'alert' : 'status'}
+                  className={`animate-banner flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-lg backdrop-blur-md ${simState.workflowStep === 'expired'
+                    ? 'border-rose-300 bg-rose-50/95 text-rose-950'
                     : 'border-slate-200 bg-white/95 text-slate-900'
-                }`}
-              >
-                <span>{simStatus ?? arrival.statusMessage}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSimStatus(null);
-                    arrival.clearStatus();
-                  }}
-                  className="min-h-11 shrink-0 rounded-lg px-2 underline"
+                    }`}
                 >
-                  Dismiss
-                </button>
-              </div>
-            )}
+                  <span>{simStatus ?? arrival.statusMessage}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSimStatus(null);
+                      arrival.clearStatus();
+                    }}
+                    className="min-h-8 shrink-0 rounded-lg px-2 font-bold text-slate-600 underline hover:bg-slate-100 hover:text-slate-950"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
 
-            {!simulationMode && location.status === 'prompt' && (
-              <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-xs text-slate-800 shadow-md">
-                <span>Allow GPS to rank nearby spots</span>
-                <button
-                  type="button"
-                  onClick={location.requestLocation}
-                  className="min-h-11 rounded-lg bg-emerald-700 px-3 font-semibold text-white"
-                >
-                  Allow GPS
-                </button>
-              </div>
-            )}
+              {!simulationMode && location.status === 'prompt' && (
+                <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-white/95 px-3.5 py-2 text-xs font-medium text-slate-800 shadow-md backdrop-blur-md">
+                  <span>Allow GPS to rank nearby spots</span>
+                  <button
+                    type="button"
+                    onClick={location.requestLocation}
+                    className="min-h-9 rounded-lg bg-emerald-700 px-3 font-bold text-white hover:bg-emerald-800"
+                  >
+                    Allow GPS
+                  </button>
+                </div>
+              )}
 
-            {!simulationMode && location.status === 'denied' && (
-              <p className="rounded-xl border border-amber-200 bg-amber-50/95 px-3 py-1.5 text-xs font-medium text-amber-950 shadow-sm">
-                Location denied — move the map to your area.
-              </p>
-            )}
+              {!simulationMode && location.status === 'denied' && (
+                <p className="rounded-xl border border-amber-200 bg-amber-50/95 px-3.5 py-2 text-xs font-semibold text-amber-950 shadow-sm">
+                  Location denied — move the map to your area.
+                </p>
+              )}
 
-            {!simulationMode && isOfflineFallback && (
-              <p className="rounded-xl border border-amber-200 bg-amber-50/95 px-3 py-1.5 text-xs font-medium text-amber-950 shadow-sm">
-                Offline — showing last saved zones.
-              </p>
-            )}
+              {!simulationMode && isOfflineFallback && (
+                <p className="rounded-xl border border-amber-200 bg-amber-50/95 px-3.5 py-2 text-xs font-semibold text-amber-950 shadow-sm">
+                  Offline — showing last saved zones.
+                </p>
+              )}
 
-            {!simulationMode && (zonesError && !isOfflineFallback || availabilityUnavailable) && (
-              <p className="rounded-xl border border-amber-200 bg-amber-50/95 px-3 py-1.5 text-xs font-medium text-amber-950 shadow-sm">
-                {zonesError && !isOfflineFallback ? zonesError : 'Live reports unavailable'}
-              </p>
-            )}
+              {!simulationMode && ((zonesError && !isOfflineFallback) || availabilityUnavailable) && (
+                <p className="rounded-xl border border-amber-200 bg-amber-50/95 px-3.5 py-2 text-xs font-semibold text-amber-950 shadow-sm">
+                  {zonesError && !isOfflineFallback ? zonesError : 'Live reports unavailable'}
+                </p>
+              )}
+            </div>
           </div>
 
-          <div className="pointer-events-auto flex flex-col gap-1.5">
+          <div className="pointer-events-auto flex shrink-0 flex-col gap-1.5">
             {simulationMode && (
               <button
                 type="button"
                 onClick={() => writeSimState((prev) => ({ ...prev, view3D: !prev.view3D }))}
                 aria-pressed={simState.view3D}
-                className="min-h-11 rounded-xl border border-slate-200 bg-white/95 px-3 text-sm font-bold text-slate-900 shadow-md"
+                className="min-h-11 rounded-xl border border-slate-200/90 bg-white/95 px-3.5 text-xs font-extrabold tracking-wide text-slate-900 shadow-md backdrop-blur-md transition hover:bg-white"
               >
                 {simState.view3D ? '3D' : '2D'}
               </button>
@@ -807,46 +1056,18 @@ export function ParkPulseApp() {
               type="button"
               onClick={() => setRecenterSignal((n) => n + 1)}
               aria-label="Recentre map"
-              className="min-h-11 rounded-xl border border-slate-200 bg-white/95 px-3 text-sm font-semibold text-slate-900 shadow-md"
+              className="flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 px-3 text-xs font-bold text-slate-900 shadow-md backdrop-blur-md transition hover:bg-white"
             >
-              Recentre
+              <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 text-slate-700" aria-hidden="true">
+                <path fillRule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm0-11a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" clipRule="evenodd" />
+              </svg>
+              <span>Recentre</span>
             </button>
           </div>
         </div>
       </header>
 
-      <form
-        role="search"
-        className="pulse-mobile-search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          handleDestinationSearch();
-        }}
-      >
-        <span aria-hidden="true">⌕</span>
-        <input
-          aria-label="Destination search"
-          value={destinationQuery}
-          onChange={(event) => setDestinationQuery(event.target.value)}
-          placeholder="Search destination or landmark"
-        />
-      </form>
-
-      {simulationMode && (
-        <nav aria-label="Nagpur area" className="pulse-area-rail">
-          {NAGPUR_PRESETS.map((preset) => (
-            <button
-              type="button"
-              key={preset.id}
-              aria-pressed={simState.presetId === preset.id}
-              onClick={() => handlePresetChange(preset.id)}
-            >
-              {preset.label.split(' (')[0]}
-            </button>
-          ))}
-        </nav>
-      )}
-
+      {/* Desktop Bottom-Right Map Overview Metrics */}
       <div className="pulse-map-overview" aria-label="Parking overview">
         <div>
           <b>{discovery.visibleZones.reduce((sum, item) => sum + (item.isOpen ? item.spaces : 0), 0)}</b>
@@ -864,33 +1085,49 @@ export function ParkPulseApp() {
         </div>
       </div>
 
+      {/* Mobile Bottom Navigation */}
       <nav aria-label="Primary" className="pulse-mobile-nav">
         <button
           type="button"
-          aria-current="page"
-          onClick={() => setMode('near_me')}
-          className={mode === 'near_me' ? 'is-active' : ''}
+          onClick={() => {
+            setMode('near_me');
+            setRecommendationsCollapsed(true);
+            setRecenterSignal((n) => n + 1);
+          }}
+          className={recommendationsCollapsed && !activeParkedSpot ? 'is-active' : ''}
         >
-          <span aria-hidden="true">⌖</span>
+          <span className="nav-icon" aria-hidden="true">⌖</span>
           <small>Map</small>
         </button>
         <button
           type="button"
-          onClick={() => activeParkedSpot && setSimStatus(activeParkedSpot.zoneName)}
-          className={activeParkedSpot ? 'is-active' : ''}
+          aria-current={!recommendationsCollapsed ? 'page' : undefined}
+          onClick={() => setRecommendationsCollapsed(false)}
+          className={!recommendationsCollapsed && !activeParkedSpot ? 'is-active' : ''}
         >
-          <span aria-hidden="true">▣</span>
-          <small>Pass</small>
+          <span className="nav-icon" aria-hidden="true">🅿</span>
+          <small>Spots</small>
         </button>
         <button
           type="button"
           onClick={() => {
-            void navigator.clipboard?.writeText(window.location.href).catch(() => undefined);
-            setSimStatus('Map link copied.');
+            if (activeParkedSpot) {
+              setSimStatus(`Parked at ${activeParkedSpot.zoneName}`);
+            } else if (discovery.recommendations[0]) {
+              setSelectedZoneId(discovery.recommendations[0].zone.id);
+            } else {
+              setRecommendationsCollapsed(false);
+            }
           }}
+          className={activeParkedSpot ? 'is-active' : ''}
         >
-          <span aria-hidden="true">↥</span>
-          <small>Share</small>
+          <span className="nav-icon relative" aria-hidden="true">
+            ▣
+            {activeParkedSpot && (
+              <span className="absolute right-1.5 top-1 h-2 w-2 rounded-full bg-emerald-600" />
+            )}
+          </span>
+          <small>Pass</small>
         </button>
         <button
           type="button"
@@ -900,12 +1137,12 @@ export function ParkPulseApp() {
           }}
           className="pulse-mobile-live"
         >
-          <span aria-hidden="true">▶</span>
+          <span className="nav-icon" aria-hidden="true">▶</span>
           <small>Live Demo</small>
         </button>
       </nav>
 
-      {/* Single clean floating Bottom Action Card (one step at a time) */}
+      {/* Discovery Sidebar (Desktop) / Bottom Sheet (Mobile) */}
       <div className="safe-bottom pointer-events-none fixed inset-x-0 bottom-0 z-10">
         <div className="pointer-events-auto mx-auto max-w-3xl">
           {activeParkedSpot ? (
@@ -919,75 +1156,74 @@ export function ParkPulseApp() {
               onDismiss={
                 simulationMode
                   ? () =>
-                      writeSimState((prev) => ({
-                        ...prev,
-                        session: null,
-                        workflowStep: 'discover',
-                      }))
+                    writeSimState((prev) => ({
+                      ...prev,
+                      session: null,
+                      workflowStep: 'discover',
+                    }))
                   : arrival.dismissParkedSpot
               }
             />
           ) : simulationMode && simState.workflowStep === 'driving' ? (
             <section
               aria-label="Trip in progress"
-              className="animate-banner rounded-2xl border border-emerald-300 bg-white p-4 shadow-2xl"
+              className="animate-banner rounded-3xl border border-blue-200 bg-white/98 p-4 shadow-2xl backdrop-blur-md"
             >
-              <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">
-                Step 2 of 4 · Navigating in 3D
-              </p>
-              <p className="mt-1 text-lg font-bold text-slate-950">
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-blue-600 text-blue-600 live-pulse-dot" aria-hidden="true" />
+                <p className="text-xs font-extrabold uppercase tracking-wider text-blue-700">
+                  Step 2 of 4 · Navigating in 3D
+                </p>
+              </div>
+              <p className="mt-1.5 text-lg font-extrabold text-slate-950">
                 Driving to {drivingZoneName}…
               </p>
-              <p className="mt-0.5 text-sm text-slate-600">
+              <p className="mt-1 text-sm text-slate-600">
                 Your heading-there intent is active so other Nagpur drivers see real demand.
               </p>
             </section>
           ) : (
             <section
               aria-label="Recommended parking zones"
-              className="pulse-discovery-panel rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-2xl backdrop-blur-xs"
+              className="pulse-discovery-panel pulse-scroll p-3.5 backdrop-blur-md"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-950">Find parking</h2>
-                  {!recommendationsCollapsed && <p className="text-xs text-slate-600">
-                    {mode === 'near_destination'
-                      ? destination
-                        ? 'Ranked by walk to your destination pin.'
-                        : 'Tap anywhere on the map to drop your destination pin.'
-                      : 'Park on a side street. Keep main roads clear.'}
-                  </p>}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-lg font-extrabold tracking-tight text-slate-950">
+                      Find parking
+                    </h2>
+                    {discovery.recommendations.length > 0 && (
+                      <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums text-blue-700">
+                        {discovery.recommendations.length}
+                      </span>
+                    )}
+                  </div>
+                  {!recommendationsCollapsed && (
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {mode === 'near_destination'
+                        ? destination
+                          ? 'Ranked by walk to your destination pin.'
+                          : 'Tap anywhere on the map to drop your pin.'
+                        : 'Park in marked bays. Keep main roads clear.'}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSettingsOpen(true)}
-                    className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900"
-                  >
-                    Filters
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRecommendationsCollapsed((collapsed) => !collapsed)}
-                    aria-expanded={!recommendationsCollapsed}
-                    aria-label={recommendationsCollapsed ? 'Expand parking recommendations' : 'Collapse parking recommendations'}
-                    className="min-h-11 min-w-11 rounded-xl border border-slate-200 bg-white px-2 text-sm font-bold text-slate-900"
-                  >
-                    {recommendationsCollapsed ? '↑' : '↓'}
-                  </button>
                   <div
                     role="group"
                     aria-label="Search focus"
-                    className="flex rounded-xl border border-slate-200 bg-slate-100 p-0.5"
+                    className="flex rounded-xl border border-slate-200 bg-slate-100/90 p-0.5"
                   >
                     <button
                       type="button"
                       onClick={() => setMode('near_me')}
                       aria-pressed={mode === 'near_me'}
-                      className={`min-h-11 rounded-lg px-2.5 text-xs font-semibold ${
-                        mode === 'near_me' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-700'
-                      }`}
+                      className={`min-h-9 rounded-lg px-2.5 text-xs font-bold transition ${mode === 'near_me'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-950'
+                        }`}
                     >
                       Near me
                     </button>
@@ -995,21 +1231,46 @@ export function ParkPulseApp() {
                       type="button"
                       onClick={() => setMode('near_destination')}
                       aria-pressed={mode === 'near_destination'}
-                      className={`min-h-11 rounded-lg px-2.5 text-xs font-semibold ${
-                        mode === 'near_destination'
-                          ? 'bg-white text-slate-950 shadow-xs'
-                          : 'text-slate-700'
-                      }`}
+                      className={`min-h-9 rounded-lg px-2.5 text-xs font-bold transition ${mode === 'near_destination'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-950'
+                        }`}
                     >
                       Destination
                     </button>
                   </div>
 
+                  <button
+                    type="button"
+                    onClick={() => setRecommendationsCollapsed((collapsed) => !collapsed)}
+                    aria-expanded={!recommendationsCollapsed}
+                    aria-label={
+                      recommendationsCollapsed
+                        ? 'Expand parking recommendations'
+                        : 'Collapse parking recommendations'
+                    }
+                    className="flex min-h-10 min-w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 transition hover:bg-slate-50"
+                  >
+                    {recommendationsCollapsed ? '↑' : '↓'}
+                  </button>
                 </div>
               </div>
 
               {!recommendationsCollapsed && (
-                <div className="pulse-finder-actions">
+                <div className="mt-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Vehicle class
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPickerModalOpen(true)}
+                      className="text-xs font-bold text-blue-700 underline decoration-blue-200 underline-offset-2 hover:text-blue-900"
+                    >
+                      All 4 types
+                    </button>
+                  </div>
+
                   <div role="group" aria-label="Vehicle type" className="pulse-vehicle-grid">
                     {[
                       { value: 'TWO_WHEELER' as VehicleClass, label: 'Two-wheeler' },
@@ -1037,6 +1298,7 @@ export function ParkPulseApp() {
                       );
                     })}
                   </div>
+
                   {discovery.recommendations.length > 0 && (
                     <button
                       type="button"
@@ -1046,7 +1308,7 @@ export function ParkPulseApp() {
                       }}
                       className="pulse-find-button"
                     >
-                      Find best parking
+                      <span>Find best parking</span>
                       <span aria-hidden="true">→</span>
                     </button>
                   )}
@@ -1054,67 +1316,115 @@ export function ParkPulseApp() {
               )}
 
               {!recommendationsCollapsed && (
-                <>
+                <div className="mt-3.5 border-t border-slate-100 pt-3">
                   {!simulationMode && zonesLoading && discovery.visibleZones.length === 0 ? (
-                    <p className="py-3 text-base text-slate-700">Loading verified zones…</p>
+                    <div className="space-y-2 py-2">
+                      <div className="h-14 animate-pulse rounded-xl bg-slate-100" />
+                      <div className="h-14 animate-pulse rounded-xl bg-slate-100" />
+                    </div>
                   ) : discovery.recommendations.length === 0 ? (
-                    <p className="py-3 text-base font-medium text-slate-800">
-                      We have no verified parking here yet.
-                    </p>
+                    <div className="rounded-xl bg-slate-50 p-4 text-center">
+                      <p className="text-sm font-bold text-slate-900">
+                        We have no verified parking here yet.
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Try panning the map or choosing another vehicle type.
+                      </p>
+                    </div>
                   ) : (
                     <>
-                      <div className="pulse-nearby-heading">
-                        <b>Nearby parking</b>
-                        <span>Best match</span>
-                      </div>
-                      <ul className="mt-2 grid auto-cols-[85%] grid-flow-col snap-x snap-mandatory gap-2 overflow-x-auto pb-1 sm:grid-flow-row sm:grid-cols-1">
-                      {discovery.recommendations.map((item) => {
-                    const label = stateLabel(
-                      item.availability?.state ?? null,
-                      item.availability?.p ?? null,
-                      item.isOpen,
-                    );
-                    const dotClass = dotColorClass(
-                      item.availability?.state ?? null,
-                      item.isOpen,
-                    );
-                    return (
-                      <li key={item.zone.id}>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedZoneId(item.zone.id)}
-                          className="flex min-h-14 w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left transition hover:-translate-y-0.5 hover:border-emerald-600 hover:bg-white"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-bold text-slate-950">
-                              {item.zone.name}
-                            </p>
-                            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-700">
-                              <span
-                                aria-hidden="true"
-                                className={`inline-block h-2 w-2 shrink-0 rounded-full ${dotClass}`}
-                              />
-                              <span className="truncate">
-                                {label.title} ·{' '}
-                                {formatReportAge(item.availability?.latestReportAgeSeconds ?? null)}
-                              </span>
-                            </p>
-                          </div>
-                          <span className="shrink-0 rounded-lg bg-white px-2 py-1 text-xs font-bold text-slate-900 shadow-2xs">
-                            {formatDistance(item.driveMetres)}
+                      <div className="mb-2 flex items-center justify-between">
+                        <b className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                          Nearby parking
+                        </b>
+                        <div className="flex items-center gap-2.5 text-[11px] font-semibold text-slate-500">
+                          <span className="inline-flex items-center gap-1">
+                            <span className="h-2 w-2 rounded-full bg-emerald-600" aria-hidden="true" />
+                            Free
                           </span>
-                        </button>
-                      </li>
-                    );
-                      })}
+                          <span className="inline-flex items-center gap-1">
+                            <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
+                            Tight
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <span className="h-2 w-2 rounded-full bg-rose-600" aria-hidden="true" />
+                            Full
+                          </span>
+                        </div>
+                      </div>
+
+                      <ul className="grid auto-cols-[84%] grid-flow-col snap-x snap-mandatory gap-2 overflow-x-auto pb-1 min-[741px]:grid-flow-row min-[741px]:grid-cols-1">
+                        {discovery.recommendations.map((item, idx) => {
+                          const label = stateLabel(
+                            item.availability?.state ?? null,
+                            item.availability?.p ?? null,
+                            item.isOpen,
+                          );
+                          const dotClass = dotColorClass(
+                            item.availability?.state ?? null,
+                            item.isOpen,
+                          );
+                          const pillClasses = statusPillClasses(
+                            item.availability?.state ?? null,
+                            item.isOpen,
+                          );
+                          const isSelected = selectedZoneId === item.zone.id;
+                          return (
+                            <li key={item.zone.id} className="snap-start">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedZoneId(item.zone.id)}
+                                className={`flex min-h-16 w-full flex-col justify-between gap-1.5 rounded-2xl border p-3 text-left transition ${isSelected
+                                  ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-600/15'
+                                  : 'border-slate-200/90 bg-slate-50/70 hover:border-blue-200 hover:bg-white hover:shadow-xs'
+                                  }`}
+                              >
+                                <div className="flex w-full items-start justify-between gap-2">
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5">
+                                      {idx === 0 && (
+                                        <span className="shrink-0 rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-blue-700">
+                                          Best match
+                                        </span>
+                                      )}
+                                      <p className="truncate text-sm font-bold text-slate-950">
+                                        {item.zone.name}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <span className="shrink-0 rounded-lg bg-white px-2 py-0.5 text-xs font-extrabold tabular-nums text-slate-900 ring-1 ring-slate-200/90">
+                                    {formatDistance(item.driveMetres)}
+                                  </span>
+                                </div>
+
+                                <div className="flex w-full flex-wrap items-center justify-between gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-bold ${pillClasses}`}
+                                  >
+                                    <span
+                                      aria-hidden="true"
+                                      className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`}
+                                    />
+                                    {label.title}
+                                  </span>
+
+                                  <span className="text-[11px] font-medium text-slate-500">
+                                    ~{item.spaces} {item.group === 'TWO_WHEELER' ? '2W' : '4W'} ·{' '}
+                                    {formatReportAge(item.availability?.latestReportAgeSeconds ?? null)}
+                                  </span>
+                                </div>
+                              </button>
+                            </li>
+                          );
+                        })}
                       </ul>
                     </>
                   )}
 
-                  <p className="mt-2 text-center text-[11px] text-slate-500">
+                  <p className="mt-2.5 text-center text-[11px] text-slate-400">
                     Follow signs on the road. ParkPulse cannot guarantee a space.
                   </p>
-                </>
+                </div>
               )}
             </section>
           )}

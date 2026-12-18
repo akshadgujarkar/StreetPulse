@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useLocation } from '@/hooks/useLocation';
 import { distanceToZoneMeters, type ObsKind } from '@/lib/reporting/reports';
@@ -24,7 +25,7 @@ interface AssignedZone {
   groups: Array<{ group: VehicleGroup; capacity: number }>;
 }
 
-const noopSync = () => {};
+const noopSync = () => { };
 
 export default function AttendantPage() {
   const auth = useAuth(null, noopSync);
@@ -68,8 +69,8 @@ export default function AttendantPage() {
         geometry: row.geom as GeoJsonPolygon,
         groups: Array.isArray(row.zone_capacity)
           ? (row.zone_capacity as Array<{ vehicle_group: VehicleGroup; capacity: number }>).map(
-              (c) => ({ group: c.vehicle_group, capacity: c.capacity }),
-            )
+            (c) => ({ group: c.vehicle_group, capacity: c.capacity }),
+          )
           : [],
       }));
       setZones(mapped);
@@ -145,44 +146,75 @@ export default function AttendantPage() {
   };
 
   return (
-    <div className="min-h-dvh bg-slate-50 text-slate-900">
-      <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
-        <div>
-          <h1 className="text-xl font-bold text-slate-950">Attendant reporting</h1>
-          <p className="text-sm text-slate-600">
-            {simState.enabled
-              ? 'Static simulation mode (6x attendant weight)'
-              : 'Three-tap live updates for assigned zones'}
-          </p>
+    <div className="min-h-dvh bg-[#f4f7fb] text-slate-900">
+      <header className="sticky top-0 z-20 border-b border-slate-200/90 bg-white/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <Image src="/header-pin.svg" alt="" width={26} height={30} className="h-8 w-7 object-contain" />
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-extrabold tracking-tight text-slate-950 sm:text-xl">
+                  Attendant reporting
+                </h1>
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                    simState.enabled
+                      ? 'border-blue-200 bg-blue-50 text-blue-800'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  }`}
+                >
+                  6x weight
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 sm:text-sm">
+                {simState.enabled
+                  ? 'Static simulation mode'
+                  : 'Three-tap live updates for assigned zones'}
+              </p>
+            </div>
+          </div>
+
+          <Link
+            href="/"
+            className="inline-flex min-h-10 items-center rounded-xl bg-blue-600 px-3.5 text-xs font-bold text-white shadow-xs transition hover:bg-blue-700 sm:text-sm"
+          >
+            ← Map
+          </Link>
         </div>
-        <Link
-          href="/"
-          className="inline-flex min-h-12 items-center rounded-xl border border-slate-300 px-3.5 text-base font-semibold text-slate-900"
-        >
-          Map
-        </Link>
       </header>
 
-      <main className="mx-auto max-w-xl p-4 space-y-4">
+      <main className="mx-auto max-w-2xl space-y-4 p-4 sm:p-6">
         {simState.enabled && !simAuthorized ? (
-          <section className="rounded-2xl border border-amber-200 bg-white p-5">
-            <h2 className="text-lg font-bold text-slate-950">Switch simulation role</h2>
-            <p className="mt-1 text-base text-slate-700">
-              Your simulation role is <span className="font-mono font-semibold">{simState.role}</span>.
-              Switch to <strong>Attendant</strong> or <strong>Admin</strong> on the home map bar to
+          <section className="rounded-3xl border border-amber-200 bg-white p-6 shadow-xs">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-amber-700">
+              Role restricted
+            </p>
+            <h2 className="mt-1 text-lg font-extrabold text-slate-950">Switch simulation role</h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+              Your simulation role is{' '}
+              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-bold text-slate-900">
+                {simState.role}
+              </span>
+              . Switch to <strong>Attendant</strong> or <strong>Admin</strong> in Controls on the home map to
               simulate attendant reports.
             </p>
+            <Link
+              href="/"
+              className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-slate-900 px-4 text-sm font-bold text-white hover:bg-slate-800"
+            >
+              Return to map
+            </Link>
           </section>
         ) : !simState.enabled && !auth.loading && !auth.user ? (
-          <section className="rounded-2xl border border-slate-200 bg-white p-5">
-            <h2 className="text-lg font-bold text-slate-950">Sign in required</h2>
-            <p className="mt-1 text-base text-slate-700">
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs">
+            <h2 className="text-lg font-extrabold text-slate-950">Sign in required</h2>
+            <p className="mt-1.5 text-sm text-slate-600">
               Sign in with your assigned Google account to send attendant updates.
             </p>
             <button
               type="button"
               onClick={() => void auth.signInWithGoogle()}
-              className="mt-4 min-h-12 w-full rounded-xl bg-slate-950 px-4 text-base font-semibold text-white"
+              className="mt-4 min-h-12 w-full rounded-2xl bg-slate-950 px-4 text-sm font-bold text-white transition hover:bg-slate-800"
             >
               Continue with Google
             </button>
@@ -191,13 +223,13 @@ export default function AttendantPage() {
           <>
             {!simState.enabled && location.status === 'prompt' && (
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-                <p className="text-base text-emerald-950">
+                <p className="text-sm font-medium text-emerald-950">
                   GPS is needed to verify you are at the assigned stretch.
                 </p>
                 <button
                   type="button"
                   onClick={location.requestLocation}
-                  className="min-h-12 shrink-0 rounded-xl bg-emerald-700 px-4 text-base font-semibold text-white"
+                  className="min-h-11 shrink-0 rounded-xl bg-emerald-700 px-4 text-xs font-bold text-white hover:bg-emerald-800"
                 >
                   Allow GPS
                 </button>
@@ -205,27 +237,40 @@ export default function AttendantPage() {
             )}
 
             {!simState.enabled && location.isWeakGps && (
-              <p role="alert" className="rounded-xl bg-amber-50 p-3 text-base text-amber-900">
+              <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-sm font-medium text-amber-900">
                 GPS accuracy is weak (&gt; 50 m). Step into the open before tapping.
               </p>
             )}
 
             {feedback && (
-              <p role="status" className="rounded-xl bg-slate-900 px-4 py-3 text-base text-white">
-                {feedback}
-              </p>
+              <div
+                role="status"
+                className="animate-banner flex items-center justify-between gap-3 rounded-2xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white shadow-md"
+              >
+                <span>{feedback}</span>
+                <button
+                  type="button"
+                  onClick={() => setFeedback(null)}
+                  className="rounded-lg px-2 py-1 text-xs font-bold text-slate-300 underline hover:text-white"
+                >
+                  Dismiss
+                </button>
+              </div>
             )}
 
             {!simState.enabled && loadingZones ? (
-              <p className="text-base text-slate-700">Loading assigned zones…</p>
+              <div className="space-y-3">
+                <div className="h-36 animate-pulse rounded-3xl bg-slate-200/70" />
+                <div className="h-36 animate-pulse rounded-3xl bg-slate-200/70" />
+              </div>
             ) : displayedZones.length === 0 ? (
-              <section className="rounded-2xl border border-slate-200 bg-white p-5">
-                <h2 className="text-lg font-bold text-slate-950">No assigned zones</h2>
-                <p className="mt-1 text-base text-slate-700">
+              <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs">
+                <h2 className="text-lg font-extrabold text-slate-950">No assigned zones</h2>
+                <p className="mt-1 text-sm text-slate-600">
                   Ask an admin to assign your user ID in the Admin editor:
                 </p>
                 {auth.user && (
-                  <p className="mt-2 select-all break-all rounded-lg bg-slate-100 p-2 font-mono text-sm text-slate-900">
+                  <p className="mt-3 select-all break-all rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-900">
                     {auth.user.id}
                   </p>
                 )}
@@ -235,40 +280,51 @@ export default function AttendantPage() {
                 {displayedZones.map((zone) => (
                   <li
                     key={zone.zoneId}
-                    className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+                    className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs"
                   >
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
                       <div>
                         {zone.isDemo && (
-                          <span className="mb-1 inline-block rounded bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">
+                          <span className="mb-1 inline-block rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-900">
                             Demo data
                           </span>
                         )}
-                        <h2 className="text-lg font-bold text-slate-950">{zone.name}</h2>
+                        <h2 className="text-lg font-extrabold tracking-tight text-slate-950">
+                          {zone.name}
+                        </h2>
                       </div>
-                      <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-800">
+                      <span
+                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold tracking-wide ${zone.legalStatus === 'VERIFIED'
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                          : zone.legalStatus === 'DRAFT'
+                            ? 'border-blue-200 bg-blue-50 text-blue-900'
+                            : 'border-rose-200 bg-rose-50 text-rose-900'
+                          }`}
+                      >
                         {zone.legalStatus}
                       </span>
                     </div>
 
                     {zone.legalStatus !== 'VERIFIED' ? (
-                      <p className="mt-2 text-base text-amber-800">
+                      <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">
                         Zone is not VERIFIED — reporting is paused.
                       </p>
                     ) : (
-                      <div className="mt-3 space-y-3">
+                      <div className="mt-3.5 space-y-4">
                         {zone.groups.map((g) => (
                           <div key={g.group}>
-                            <p className="mb-1.5 text-sm font-semibold text-slate-700">
-                              {g.group === 'TWO_WHEELER' ? 'Two-wheeler' : 'Four-wheeler'} ({g.capacity}{' '}
-                              bays)
+                            <p className="mb-2 flex items-center justify-between text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                              <span>{g.group === 'TWO_WHEELER' ? 'Two-wheeler' : 'Four-wheeler'}</span>
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 tabular-nums text-slate-700">
+                                {g.capacity} bays
+                              </span>
                             </p>
-                            <div className="grid grid-cols-3 gap-2">
+                            <div className="grid grid-cols-3 gap-2.5">
                               <button
                                 type="button"
                                 disabled={busyKey !== null}
                                 onClick={() => void handleReport(zone, g.group, 'SEEN_PLENTY')}
-                                className="min-h-14 rounded-xl border-2 border-emerald-700 bg-emerald-50 text-base font-bold text-emerald-950 disabled:opacity-60"
+                                className="min-h-14 rounded-2xl border border-emerald-300 bg-emerald-50/80 text-sm font-extrabold text-emerald-950 transition hover:bg-emerald-100 disabled:opacity-60"
                               >
                                 Plenty
                               </button>
@@ -276,7 +332,7 @@ export default function AttendantPage() {
                                 type="button"
                                 disabled={busyKey !== null}
                                 onClick={() => void handleReport(zone, g.group, 'SEEN_FEW')}
-                                className="min-h-14 rounded-xl border-2 border-amber-700 bg-amber-50 text-base font-bold text-amber-950 disabled:opacity-60"
+                                className="min-h-14 rounded-2xl border border-amber-300 bg-amber-50/80 text-sm font-extrabold text-amber-950 transition hover:bg-amber-100 disabled:opacity-60"
                               >
                                 A few
                               </button>
@@ -284,7 +340,7 @@ export default function AttendantPage() {
                                 type="button"
                                 disabled={busyKey !== null}
                                 onClick={() => void handleReport(zone, g.group, 'SEEN_FULL')}
-                                className="min-h-14 rounded-xl border-2 border-rose-700 bg-rose-50 text-base font-bold text-rose-950 disabled:opacity-60"
+                                className="min-h-14 rounded-2xl border border-rose-300 bg-rose-50/80 text-sm font-extrabold text-rose-950 transition hover:bg-rose-100 disabled:opacity-60"
                               >
                                 Full
                               </button>

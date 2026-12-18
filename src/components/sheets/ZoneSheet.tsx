@@ -40,11 +40,19 @@ interface ZoneSheetProps {
 }
 
 const STATE_BADGE_CLASS: Record<string, string> = {
-  LIKELY_FREE: 'bg-emerald-100 text-emerald-900 border-emerald-700',
-  MAY_BE_TIGHT: 'bg-amber-100 text-amber-900 border-amber-700',
-  LIKELY_FULL: 'bg-rose-100 text-rose-900 border-rose-700',
-  NO_RECENT_DATA: 'bg-slate-100 text-slate-900 border-slate-500',
-  CLOSED: 'bg-zinc-200 text-zinc-900 border-zinc-500',
+  LIKELY_FREE: 'bg-emerald-50 text-emerald-900 border-emerald-600/50',
+  MAY_BE_TIGHT: 'bg-amber-50 text-amber-950 border-amber-500/60',
+  LIKELY_FULL: 'bg-rose-50 text-rose-900 border-rose-500/60',
+  NO_RECENT_DATA: 'bg-slate-100 text-slate-900 border-slate-300',
+  CLOSED: 'bg-zinc-100 text-zinc-800 border-zinc-300',
+};
+
+const STATE_DOT_CLASS: Record<string, string> = {
+  LIKELY_FREE: 'bg-emerald-600',
+  MAY_BE_TIGHT: 'bg-amber-500',
+  LIKELY_FULL: 'bg-rose-600',
+  NO_RECENT_DATA: 'bg-slate-400',
+  CLOSED: 'bg-zinc-400',
 };
 
 export function ZoneSheet({
@@ -200,7 +208,7 @@ export function ZoneSheet({
       ref={dialogRef}
       closedby="any"
       aria-labelledby="zone-sheet-title"
-      className="sheet-shell fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200 bg-white px-5 pt-2 text-slate-900 shadow-2xl"
+      className="sheet-shell fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-slate-200 bg-white px-5 pt-2.5 text-slate-900 shadow-2xl sm:inset-0 sm:m-auto sm:rounded-3xl"
       onPointerDown={swipeDown.onPointerDown}
       onPointerUp={swipeDown.onPointerUp}
     >
@@ -208,24 +216,29 @@ export function ZoneSheet({
         <div>
           <div aria-hidden="true" className="sheet-grabber" />
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="mb-1 flex flex-wrap gap-1.5">
+            <div className="min-w-0">
+              <div className="mb-1.5 flex flex-wrap gap-1.5">
                 {item.zone.isDemo && (
-                  <span className="inline-block rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">
+                  <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-blue-800">
                     {simulationMode ? 'Simulation data' : 'Demo data'}
                   </span>
                 )}
                 {simMeta?.area && (
-                  <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-800">
+                  <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-700">
                     {simMeta.area}
                   </span>
                 )}
+                {simMeta?.facilityType && (
+                  <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                    {simMeta.facilityType}
+                  </span>
+                )}
               </div>
-              <h1 id="zone-sheet-title" className="text-xl font-bold text-slate-950">
+              <h1 id="zone-sheet-title" className="text-xl font-extrabold tracking-tight text-slate-950">
                 {item.zone.name}
               </h1>
               {simMeta?.address && (
-                <p className="mt-0.5 text-xs text-slate-600">{simMeta.address}</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500">{simMeta.address}</p>
               )}
             </div>
             <button
@@ -236,82 +249,96 @@ export function ZoneSheet({
               }}
               autoFocus
               aria-label="Close zone details"
-              className="min-h-12 min-w-12 rounded-xl border border-slate-300 px-3 text-xl font-medium text-slate-800 hover:bg-slate-100"
+              className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xl font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-950"
             >
               <span aria-hidden="true">×</span>
             </button>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="mt-3.5 flex flex-wrap items-center gap-2">
             <span
-              className={`inline-flex items-center rounded-lg border-2 px-3 py-1 text-base font-bold ${STATE_BADGE_CLASS[visualKey]}`}
+              className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-sm font-extrabold ${STATE_BADGE_CLASS[visualKey]}`}
             >
+              <span aria-hidden="true" className={`h-2 w-2 rounded-full ${STATE_DOT_CLASS[visualKey]}`} />
               {labelInfo.title}
             </span>
-            <span className="text-base text-slate-700">
+            <span className="text-sm font-medium text-slate-600">
               {formatReportAge(item.availability?.latestReportAgeSeconds ?? null)}
             </span>
             {item.availability && item.availability.headingThere > 0 && (
-              <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900">
+              <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-900">
                 {item.availability.headingThere} heading there
               </span>
             )}
           </div>
-          <p className="mt-1 text-base text-slate-700">{labelInfo.subtitle}</p>
+          <p className="mt-1.5 text-sm text-slate-600">{labelInfo.subtitle}</p>
 
-          <dl className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 text-base">
-            <div>
-              <dt className="text-sm text-slate-600">Drive distance</dt>
-              <dd className="font-semibold text-slate-950">{formatDistance(item.driveMetres)}</dd>
+          <dl className="mt-4 grid grid-cols-2 gap-2.5 text-sm">
+            <div className="rounded-2xl border border-slate-100 bg-slate-50/90 p-3">
+              <dt className="text-xs font-semibold text-slate-500">Drive distance</dt>
+              <dd className="mt-0.5 text-base font-extrabold tabular-nums text-slate-950">
+                {formatDistance(item.driveMetres)}
+              </dd>
             </div>
-            {hasDestination && (
-              <div>
-                <dt className="text-sm text-slate-600">Walk to pin</dt>
-                <dd className="font-semibold text-slate-950">{formatDistance(item.walkMetres)}</dd>
+            {hasDestination ? (
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/90 p-3">
+                <dt className="text-xs font-semibold text-slate-500">Walk to pin</dt>
+                <dd className="mt-0.5 text-base font-extrabold tabular-nums text-slate-950">
+                  {formatDistance(item.walkMetres)}
+                </dd>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/90 p-3">
+                <dt className="text-xs font-semibold text-slate-500">Hours</dt>
+                <dd className="mt-0.5 text-base font-bold text-slate-950">
+                  {formatOpeningHours(item.zone.openFrom, item.zone.openTo)}
+                </dd>
               </div>
             )}
-            <div>
-              <dt className="text-sm text-slate-600">Estimated zone capacity</dt>
-              <dd className="font-semibold text-slate-950">
+            <div className="rounded-2xl border border-slate-100 bg-slate-50/90 p-3">
+              <dt className="text-xs font-semibold text-slate-500">Estimated zone capacity</dt>
+              <dd className="mt-0.5 font-bold text-slate-950">
                 ~{item.spaces} {item.group === 'TWO_WHEELER' ? '2-wheeler' : '4-wheeler'} capacity
               </dd>
             </div>
-            <div>
-              <dt className="text-sm text-slate-600">Hours</dt>
-              <dd className="font-semibold text-slate-950">
-                {formatOpeningHours(item.zone.openFrom, item.zone.openTo)}
+            {hasDestination && (
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/90 p-3">
+                <dt className="text-xs font-semibold text-slate-500">Hours</dt>
+                <dd className="mt-0.5 font-bold text-slate-950">
+                  {formatOpeningHours(item.zone.openFrom, item.zone.openTo)}
+                </dd>
+              </div>
+            )}
+            <div className={hasDestination ? 'col-span-2 rounded-2xl border border-slate-100 bg-slate-50/90 p-3' : 'rounded-2xl border border-slate-100 bg-slate-50/90 p-3'}>
+              <dt className="text-xs font-semibold text-slate-500">Fee note</dt>
+              <dd className="mt-0.5 font-bold text-slate-950">
+                {item.zone.feeNote || 'Check local signage'}
               </dd>
             </div>
-            <div className="col-span-2">
-              <dt className="text-sm text-slate-600">Mapping representation</dt>
-              <dd className="text-sm font-medium text-slate-900">
+            <div className="col-span-2 rounded-2xl border border-slate-100 bg-slate-50/90 p-3">
+              <dt className="text-xs font-semibold text-slate-500">Mapping representation</dt>
+              <dd className="mt-0.5 text-xs font-semibold text-slate-800">
                 {mappedSlots.length > 0
                   ? `Verified zone polygon + ${mappedSlots.length} individually mapped slot record(s)`
                   : 'Zone polygon only (individual spaces not mapped)'}
               </dd>
             </div>
-            {item.zone.feeNote && (
-              <div className="col-span-2">
-                <dt className="text-sm text-slate-600">Fee note</dt>
-                <dd className="font-semibold text-slate-950">{item.zone.feeNote}</dd>
-              </div>
-            )}
           </dl>
 
-          <details className="mt-3 rounded-xl border border-slate-200 bg-white px-3 py-2">
-            <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-slate-800">
+          <details className="mt-3 rounded-2xl border border-slate-200 bg-white px-3.5 py-1.5">
+            <summary className="min-h-10 cursor-pointer py-2 text-sm font-bold text-slate-800">
               About this zone
             </summary>
-            <dl className="space-y-2 pb-2 text-sm text-slate-700">
+            <dl className="space-y-2 pb-2.5 text-xs text-slate-600">
               {mappedSlots.length > 0 && (
                 <div>
-                  <dt className="font-semibold text-slate-600">Individually mapped slots</dt>
+                  <dt className="font-bold text-slate-700">Individually mapped slots</dt>
                   <dd className="mt-1 flex flex-wrap gap-1.5">
                     {mappedSlots.map((slot) => (
                       <span
                         key={slot.id}
                         title={`${slot.mappedSource} (${slot.mappedAt})`}
-                        className="rounded-md border border-teal-700 bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-950"
+                        className="rounded-md border border-teal-700/30 bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-900"
                       >
                         {slot.label}
                       </span>
@@ -321,8 +348,8 @@ export function ZoneSheet({
               )}
               {simMeta?.verificationStatus && (
                 <div>
-                  <dt className="font-semibold text-slate-600">Sheet status</dt>
-                  <dd>
+                  <dt className="font-bold text-slate-700">Sheet status</dt>
+                  <dd className="mt-0.5">
                     {simMeta.verificationStatus}
                     {simMeta.capacityEstimated === 'YES' ? ' · Rough estimated capacity' : ''}
                     {simMeta.sourceNote ? ` (${simMeta.sourceNote})` : ''}
@@ -331,23 +358,23 @@ export function ZoneSheet({
               )}
               {item.zone.verifiedAt && (
                 <div>
-                  <dt className="font-semibold text-slate-600">Reference date</dt>
-                  <dd>{item.zone.verifiedAt}</dd>
+                  <dt className="font-bold text-slate-700">Reference date</dt>
+                  <dd className="mt-0.5">{item.zone.verifiedAt}</dd>
                 </div>
               )}
             </dl>
           </details>
 
           {simulationMode && item.isOpen && onChangeSlotDuration && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm">
-              <label htmlFor="slot-duration-select" className="font-semibold text-indigo-950">
-                Parking stay timer:
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200/80 bg-blue-50/70 px-3.5 py-2.5 text-sm">
+              <label htmlFor="slot-duration-select" className="font-bold text-blue-950">
+                Parking stay timer
               </label>
               <select
                 id="slot-duration-select"
                 value={slotDurationSeconds}
                 onChange={(e) => onChangeSlotDuration(Number(e.target.value))}
-                className="min-h-11 rounded-lg border border-indigo-300 bg-white px-2.5 text-sm font-semibold text-slate-900"
+                className="min-h-10 rounded-xl border border-blue-200 bg-white px-3 text-xs font-bold text-slate-900"
               >
                 <option value={15}>15 sec (quick expiry)</option>
                 <option value={30}>30 sec</option>
@@ -363,7 +390,7 @@ export function ZoneSheet({
                 <button
                   type="button"
                   onClick={() => onSimulateArrival(item)}
-                  className="min-h-12 flex-1 rounded-xl bg-emerald-700 px-4 py-3 text-base font-semibold text-white hover:bg-emerald-800"
+                  className="min-h-12 flex-1 rounded-2xl bg-blue-600 px-4 py-3 text-base font-bold text-white shadow-sm transition hover:bg-blue-700"
                 >
                   Drive &amp; Park here
                 </button>
@@ -371,7 +398,7 @@ export function ZoneSheet({
                   type="button"
                   disabled={goBusy}
                   onClick={handleGoClick}
-                  className="min-h-12 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-900 hover:bg-slate-50"
+                  className="min-h-12 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-900 transition hover:bg-slate-100"
                 >
                   {goBusy ? 'Opening…' : 'Open Maps'}
                 </button>
@@ -381,7 +408,7 @@ export function ZoneSheet({
                 type="button"
                 disabled={!item.isOpen || goBusy}
                 onClick={handleGoClick}
-                className="min-h-12 w-full rounded-xl bg-emerald-700 px-4 py-3 text-base font-semibold text-white hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-600"
+                className="min-h-12 w-full rounded-2xl bg-blue-600 px-4 py-3 text-base font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-500"
               >
                 {!item.isOpen ? 'Closed now' : goBusy ? 'Starting navigation…' : 'Go'}
               </button>
@@ -389,17 +416,17 @@ export function ZoneSheet({
           </div>
 
           {item.isOpen && (
-            <section aria-label="On-site reporting" className="mt-4 border-t border-slate-200 pt-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-600">
+            <section aria-label="On-site reporting" className="mt-4 border-t border-slate-100 pt-3.5">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
                 {simulationMode ? 'Simulate live report' : 'At this zone right now?'}
               </h2>
               {tooFast ? (
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 p-3">
-                  <p className="text-base font-semibold text-amber-950">Report when stopped</p>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-sm font-bold text-amber-950">Report when stopped</p>
                   <button
                     type="button"
                     onClick={onTogglePassenger}
-                    className="min-h-12 rounded-xl border border-amber-700 bg-white px-3 text-sm font-semibold text-amber-950"
+                    className="min-h-10 rounded-xl border border-amber-400 bg-white px-3 text-xs font-bold text-amber-950 hover:bg-amber-100/50"
                   >
                     I am a passenger
                   </button>
@@ -410,7 +437,7 @@ export function ZoneSheet({
                     type="button"
                     disabled={reportBusy}
                     onClick={() => void handleSpotReport('SEEN_PLENTY')}
-                    className="min-h-12 rounded-xl border-2 border-emerald-700 bg-emerald-50 px-2 py-2 text-sm font-bold text-emerald-950 disabled:opacity-60"
+                    className="flex min-h-12 flex-col items-center justify-center rounded-2xl border border-emerald-300 bg-emerald-50/80 px-2 py-2 text-sm font-extrabold text-emerald-900 transition hover:bg-emerald-100 disabled:opacity-60"
                   >
                     Plenty
                   </button>
@@ -418,7 +445,7 @@ export function ZoneSheet({
                     type="button"
                     disabled={reportBusy}
                     onClick={() => void handleSpotReport('SEEN_FEW')}
-                    className="min-h-12 rounded-xl border-2 border-amber-700 bg-amber-50 px-2 py-2 text-sm font-bold text-amber-950 disabled:opacity-60"
+                    className="flex min-h-12 flex-col items-center justify-center rounded-2xl border border-amber-300 bg-amber-50/80 px-2 py-2 text-sm font-extrabold text-amber-950 transition hover:bg-amber-100 disabled:opacity-60"
                   >
                     A few
                   </button>
@@ -426,13 +453,13 @@ export function ZoneSheet({
                     type="button"
                     disabled={reportBusy}
                     onClick={() => void handleSpotReport('SEEN_FULL')}
-                    className="min-h-12 rounded-xl border-2 border-rose-700 bg-rose-50 px-2 py-2 text-sm font-bold text-rose-950 disabled:opacity-60"
+                    className="flex min-h-12 flex-col items-center justify-center rounded-2xl border border-rose-300 bg-rose-50/80 px-2 py-2 text-sm font-extrabold text-rose-900 transition hover:bg-rose-100 disabled:opacity-60"
                   >
                     Full
                   </button>
                 </div>
               ) : (
-                <p className="mt-1.5 text-sm text-slate-600">
+                <p className="mt-1.5 text-xs text-slate-500">
                   {hasGoodGps
                     ? 'Move within 50 m of this zone to share a live report.'
                     : 'Allow GPS with 50 m or better accuracy to report here.'}
@@ -442,12 +469,12 @@ export function ZoneSheet({
           )}
 
           {feedback && (
-            <p role="status" className="mt-3 rounded-xl bg-slate-100 px-3 py-2 text-sm font-medium text-slate-900">
+            <p role="status" className="mt-3 rounded-xl bg-slate-900 px-3.5 py-2.5 text-xs font-semibold text-white">
               {feedback}
             </p>
           )}
 
-          <p className="mt-3 text-sm text-slate-600">
+          <p className="mt-3 text-center text-xs text-slate-400">
             Follow signs on the road. ParkPulse cannot guarantee a space.
           </p>
         </div>

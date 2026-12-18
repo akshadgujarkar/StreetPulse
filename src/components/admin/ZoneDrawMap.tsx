@@ -1,7 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AttributionControl, type GeoJSONSource, MapLibreMap, setWorkerUrl } from 'maplibre-gl';
+import {
+  AttributionControl,
+  type GeoJSONSource,
+  MapLibreMap,
+  NavigationControl,
+  setWorkerUrl,
+} from 'maplibre-gl';
 import {
   TerraDraw,
   TerraDrawPolygonMode,
@@ -58,7 +64,8 @@ export function ZoneDrawMap({
       zoom: 16,
       attributionControl: false,
     });
-    map.addControl(new AttributionControl({ compact: false }), 'bottom-left');
+    map.addControl(new AttributionControl({ compact: true }), 'bottom-right');
+    map.addControl(new NavigationControl({ showCompass: true }), 'top-right');
     mapRef.current = map;
 
     map.on('load', () => {
@@ -76,10 +83,10 @@ export function ZoneDrawMap({
             'match',
             ['get', 'legalStatus'],
             'VERIFIED',
-            '#22c55e',
+            '#171717',
             'DRAFT',
-            '#3b82f6',
-            '#9ca3af',
+            '#525252',
+            '#a3a3a3',
           ],
           'fill-opacity': 0.22,
         },
@@ -94,10 +101,10 @@ export function ZoneDrawMap({
             'match',
             ['get', 'legalStatus'],
             'VERIFIED',
-            '#15803d',
+            '#111111',
             'DRAFT',
-            '#1d4ed8',
-            '#6b7280',
+            '#404040',
+            '#737373',
           ],
           'line-width': 2,
         },
@@ -188,20 +195,25 @@ export function ZoneDrawMap({
   };
 
   const validation = selectedPolygon ? validateZonePolygon(selectedPolygon) : null;
+  const modeHint =
+    mode === 'polygon'
+      ? 'Click corners around the parking bay, then double-click to finish.'
+      : mode === 'select'
+        ? 'Drag corners or midpoints to adjust the polygon shape.'
+        : 'Pan and zoom the map to inspect existing Nagpur zones.';
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 p-2.5">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Drawing mode">
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 bg-slate-50/70 p-3">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Drawing mode">
           <button
             type="button"
             onClick={() => switchMode('render')}
             aria-pressed={mode === 'render'}
-            className={`min-h-12 rounded-xl px-3.5 text-sm font-semibold ${
-              mode === 'render'
-                ? 'bg-slate-900 text-white'
-                : 'border border-slate-300 bg-slate-50 text-slate-900'
-            }`}
+            className={`min-h-10 rounded-xl px-3.5 text-xs font-bold transition ${mode === 'render'
+              ? 'bg-slate-900 text-white shadow-xs'
+              : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
           >
             Pan map
           </button>
@@ -209,10 +221,10 @@ export function ZoneDrawMap({
             type="button"
             onClick={() => switchMode('polygon')}
             aria-pressed={mode === 'polygon'}
-            className={`min-h-12 rounded-xl px-3.5 text-sm font-semibold ${
+            className={`min-h-10 rounded-xl px-3.5 text-xs font-bold transition ${
               mode === 'polygon'
-                ? 'bg-emerald-700 text-white'
-                : 'border border-slate-300 bg-slate-50 text-slate-900'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-blue-50 hover:text-blue-700'
             }`}
           >
             Draw polygon
@@ -221,10 +233,10 @@ export function ZoneDrawMap({
             type="button"
             onClick={() => switchMode('select')}
             aria-pressed={mode === 'select'}
-            className={`min-h-12 rounded-xl px-3.5 text-sm font-semibold ${
+            className={`min-h-10 rounded-xl px-3.5 text-xs font-bold transition ${
               mode === 'select'
-                ? 'bg-blue-700 text-white'
-                : 'border border-slate-300 bg-slate-50 text-slate-900'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-indigo-50 hover:text-indigo-700'
             }`}
           >
             Edit corners
@@ -232,26 +244,49 @@ export function ZoneDrawMap({
           <button
             type="button"
             onClick={clearDrawing}
-            className="min-h-12 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-800"
+            className="min-h-10 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-700 transition hover:bg-rose-50 hover:text-rose-800 hover:border-rose-200"
           >
             Clear
           </button>
         </div>
 
-        {validation && (
-          <p
-            className={`text-sm font-semibold ${
-              validation.valid ? 'text-emerald-800' : 'text-rose-700'
-            }`}
-          >
-            {validation.valid
-              ? `Span: ${Math.round(validation.spanMetres)} m (OK)`
-              : validation.reason}
-          </p>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2.5 text-[11px] font-semibold text-slate-600">
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500/40 ring-1 ring-emerald-700" aria-hidden="true" />
+              Verified
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-sm bg-blue-500/40 ring-1 ring-blue-700" aria-hidden="true" />
+              Draft
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-sm bg-slate-400/40 ring-1 ring-slate-600" aria-hidden="true" />
+              Suspended
+            </span>
+          </div>
+
+          {validation && (
+            <p
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold ${validation.valid
+                ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+                : 'bg-rose-50 text-rose-700 ring-1 ring-rose-200'
+                }`}
+            >
+              {validation.valid
+                ? `Span: ${Math.round(validation.spanMetres)} m (OK)`
+                : validation.reason}
+            </p>
+          )}
+        </div>
       </div>
 
-      <div ref={containerRef} aria-label="Zone drawing map" className="h-72 w-full sm:h-96" />
+      <div className="relative">
+        <div ref={containerRef} aria-label="Zone drawing map" className="h-80 w-full sm:h-[26rem]" />
+        <div className="pointer-events-none absolute bottom-3 left-3 max-w-[85%] rounded-xl border border-slate-200/90 bg-white/92 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm backdrop-blur-xs">
+          {modeHint}
+        </div>
+      </div>
     </div>
   );
 }

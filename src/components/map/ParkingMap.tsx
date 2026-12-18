@@ -119,7 +119,7 @@ export function ParkingMap({
       attributionControl: false,
     });
 
-    map.addControl(new AttributionControl({ compact: false }), 'bottom-left');
+    map.addControl(new AttributionControl({ compact: true }), 'bottom-right');
     mapRef.current = map;
 
     const emitCenter = () => {
@@ -182,8 +182,8 @@ export function ParkingMap({
         type: 'line',
         source: ROUTE_SOURCE,
         paint: {
-          'line-color': '#059669',
-          'line-width': 8,
+          'line-color': '#3b82f6',
+          'line-width': 9,
           'line-opacity': 0.28,
         },
         layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -193,7 +193,7 @@ export function ParkingMap({
         type: 'line',
         source: ROUTE_SOURCE,
         paint: {
-          'line-color': '#10b981',
+          'line-color': '#1d4ed8',
           'line-width': 4,
           'line-dasharray': [2, 1.5],
         },
@@ -330,9 +330,9 @@ export function ParkingMap({
         filter: ['boolean', ['get', 'selected'], false],
         paint: {
           'circle-radius': 20,
-          'circle-color': '#ffffff',
-          'circle-opacity': 0.92,
-          'circle-stroke-color': '#153b63',
+          'circle-color': '#eff6ff',
+          'circle-opacity': 0.95,
+          'circle-stroke-color': '#1d4ed8',
           'circle-stroke-width': 3,
         },
       });
@@ -347,13 +347,13 @@ export function ParkingMap({
             'match',
             ['get', 'visualKey'],
             'LIKELY_FREE',
-            '#087444',
+            '#059669',
             'MAY_BE_TIGHT',
-            '#a85600',
+            '#d97706',
             'LIKELY_FULL',
-            '#b91c32',
+            '#dc2626',
             'CLOSED',
-            '#465b70',
+            '#475569',
             '#64748b',
           ],
           'circle-stroke-color': '#ffffff',
@@ -374,7 +374,7 @@ export function ParkingMap({
         },
         paint: {
           'text-color': '#ffffff',
-          'text-halo-color': '#153b63',
+          'text-halo-color': '#0f172a',
           'text-halo-width': 0.35,
         },
       });
@@ -390,7 +390,7 @@ export function ParkingMap({
         source: MAPPED_SLOTS_SOURCE,
         minzoom: 16,
         paint: {
-          'fill-color': '#0f766e',
+          'fill-color': '#0d9488',
           'fill-opacity': 0.35,
         },
       });
@@ -400,7 +400,7 @@ export function ParkingMap({
         source: MAPPED_SLOTS_SOURCE,
         minzoom: 16,
         paint: {
-          'line-color': '#115e59',
+          'line-color': '#0f766e',
           'line-width': 1.5,
         },
       });
@@ -574,7 +574,7 @@ export function ParkingMap({
           key === 'NO_RECENT_DATA'
             ? 'No reports'
             : stateLabel(item.availability?.state ?? null, item.availability?.p ?? null, item.isOpen)
-                .title;
+              .title;
         const height3d = Math.min(34, Math.max(10, Math.round(item.spaces * 0.45)));
         return {
           type: 'Feature',
@@ -731,12 +731,12 @@ export function ParkingMap({
       <div
         role="region"
         aria-label="Zone list fallback"
-        className="flex h-full w-full flex-col justify-center bg-slate-100 p-4 text-center"
+        className="flex h-full w-full flex-col justify-center bg-neutral-100 p-4 text-center"
       >
-        <p className="text-base font-semibold text-slate-900">
+        <p className="text-base font-semibold text-neutral-900">
           Map tiles could not load right now.
         </p>
-        <p className="mt-1 text-base text-slate-700">
+        <p className="mt-1 text-base text-neutral-700">
           Use the ranked parking list below to inspect zones in this area.
         </p>
       </div>

@@ -1,8 +1,23 @@
 @import "tailwindcss";
 @import "maplibre-gl/dist/maplibre-gl.css";
 
+@theme inline {
+  --font-sans: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 :root {
   color-scheme: light;
+  --pulse-navy: #0f172a;
+  --pulse-primary: #2563eb;
+  --pulse-primary-hover: #1d4ed8;
+  --pulse-primary-soft: #eff6ff;
+  --pulse-primary-border: #bfdbfe;
+  --pulse-emerald: #059669;
+  --pulse-amber: #d97706;
+  --pulse-crimson: #e11d48;
+  --pulse-surface: #f4f7fb;
+  --pulse-line: #e2e8f0;
 }
 
 html,
@@ -13,12 +28,29 @@ body {
   text-size-adjust: 100%;
 }
 
+button:not(:disabled),
+select:not(:disabled),
+a[href],
+summary {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 2px solid var(--pulse-primary);
+  outline-offset: 2px;
+}
+
 dialog:modal {
   overscroll-behavior: contain;
 }
 
 dialog::backdrop {
-  background-color: rgba(15, 23, 42, 0.48);
+  background-color: rgba(15, 23, 42, 0.52);
+  backdrop-filter: blur(3px);
   overflow: hidden;
   overscroll-behavior: contain;
   transition-property: background-color, display, overlay;
@@ -28,27 +60,21 @@ dialog::backdrop {
 }
 
 dialog[open]::backdrop {
-  background-color: rgba(15, 23, 42, 0.48);
+  background-color: rgba(15, 23, 42, 0.52);
 
   @starting-style {
-    background-color: rgba(15, 23, 42, 0);
+    background-color: rgba(0, 0, 0, 0);
   }
 }
 
 .safe-header {
   padding:
-    calc(env(safe-area-inset-top, 0px) + 12px)
-    calc(env(safe-area-inset-right, 0px) + 12px)
-    12px
-    calc(env(safe-area-inset-left, 0px) + 12px);
+    calc(env(safe-area-inset-top, 0px) + 12px) calc(env(safe-area-inset-right, 0px) + 12px) 0 calc(env(safe-area-inset-left, 0px) + 12px);
 }
 
 .safe-bottom {
   padding:
-    12px
-    calc(env(safe-area-inset-right, 0px) + 12px)
-    calc(env(safe-area-inset-bottom, 0px) + 12px)
-    calc(env(safe-area-inset-left, 0px) + 12px);
+    12px calc(env(safe-area-inset-right, 0px) + 12px) calc(env(safe-area-inset-bottom, 0px) + 12px) calc(env(safe-area-inset-left, 0px) + 12px);
 }
 
 .sheet-shell {
@@ -58,18 +84,19 @@ dialog[open]::backdrop {
 }
 
 .sheet-grabber {
-  width: 36px;
-  height: 5px;
-  margin: 0 auto 10px;
+  width: 40px;
+  height: 4px;
+  margin: 4px auto 12px;
   border-radius: 999px;
-  background: #cbd5e1;
+  background: #d4d4d4;
 }
 
 @media (hover: none) {
+
   button,
   select,
   a {
-    -webkit-tap-highlight-color: rgba(15, 23, 42, 0.12);
+    -webkit-tap-highlight-color: rgba(15, 41, 66, 0.1);
   }
 }
 
@@ -102,6 +129,7 @@ dialog[open] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   dialog,
   dialog::backdrop {
     transition-duration: 0.1s;
@@ -113,12 +141,14 @@ dialog[open] {
     transform: scale(0.95);
     opacity: 0.85;
   }
+
   70% {
-    transform: scale(1.35);
+    transform: scale(1.45);
     opacity: 0;
   }
+
   100% {
-    transform: scale(1.35);
+    transform: scale(1.45);
     opacity: 0;
   }
 }
@@ -141,8 +171,9 @@ dialog[open] {
 @keyframes slide-in-banner {
   from {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: translateY(-6px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -151,352 +182,280 @@ dialog[open] {
 
 .animate-banner {
   @media (prefers-reduced-motion: no-preference) {
-    animation: slide-in-banner 0.25s ease-out both;
+    animation: slide-in-banner 0.22s ease-out both;
   }
 }
 
-:root {
-  --pulse-navy: #153b63;
-  --pulse-blue: #2f668f;
-  --pulse-saffron: #b44d12;
-  --pulse-pale-blue: #edf4f8;
-  --pulse-line: #b8c7d5;
+/* Custom subtle scrollbars */
+.pulse-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
 
+.pulse-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pulse-scroll::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.28);
+  border-radius: 999px;
+}
+
+.pulse-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.45);
+}
+
+/* Brand surfaces & chips */
 .pulse-header {
-  min-height: 68px;
-  border-radius: 12px;
+  min-height: 64px;
+  border-radius: 16px;
   box-shadow:
-    0 8px 32px rgba(21, 59, 99, 0.14),
-    0 2px 6px rgba(21, 59, 99, 0.08);
-}
-
-.pulse-brand-mark {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  flex: 0 0 38px;
-  place-items: center;
-  border: 2px solid var(--pulse-navy);
-  border-radius: 50% 50% 50% 8px;
-  background: var(--pulse-navy);
-  color: #fff;
-  font-family: Georgia, serif;
-  font-size: 20px;
-  font-weight: 800;
-  transform: rotate(-8deg);
-}
-
-.pulse-brand-mark::first-letter {
-  transform: rotate(8deg);
+    0 10px 28px -6px rgba(15, 23, 42, 0.1),
+    0 2px 6px rgba(15, 23, 42, 0.05);
 }
 
 .pulse-demo-chip {
-  border: 1px solid #dac7ac;
-  background: #fff5e8;
-  color: #7a3d10;
-}
-
-.pulse-header-search {
-  justify-content: flex-start;
-  border-radius: 8px;
-  border-color: var(--pulse-line);
-  background: #f7fafc;
-  color: #496078;
-}
-
-.pulse-header-search:hover {
-  border-color: var(--pulse-blue);
-  background: #edf4fa;
+  border: 1px solid var(--pulse-primary-border);
+  background: var(--pulse-primary-soft);
+  color: var(--pulse-primary-hover);
 }
 
 .pulse-discovery-panel {
-  border-radius: 14px;
-  border-color: #b7c6d4;
-  background: rgba(255, 255, 255, 0.98);
+  border-radius: 20px;
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  background: rgba(255, 255, 255, 0.97);
   box-shadow:
-    0 8px 30px rgba(21, 59, 99, 0.16),
-    0 2px 6px rgba(21, 59, 99, 0.08);
+    0 16px 38px -8px rgba(15, 23, 42, 0.14),
+    0 4px 12px rgba(15, 23, 42, 0.05);
 }
 
-.pulse-mobile-nav {
-  display: none;
-}
-
-.pulse-mobile-search {
-  display: none;
-}
-
+/* Area quick-jump pill rail */
 .pulse-area-rail {
-  position: fixed;
-  top: 82px;
-  left: 398px;
-  z-index: 12;
   display: flex;
-  gap: 6px;
-  max-width: calc(100vw - 420px);
-  padding: 6px;
+  gap: 4px;
+  padding: 4px;
   overflow-x: auto;
-  border: 1px solid #c1cfd9;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 4px 18px rgba(21, 59, 99, 0.12);
+  scrollbar-width: none;
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px -6px rgba(15, 23, 42, 0.1);
+}
+
+.pulse-area-rail::-webkit-scrollbar {
+  display: none;
 }
 
 .pulse-area-rail button {
-  min-height: 44px;
+  min-height: 36px;
   flex: 0 0 auto;
   border: 0;
-  border-radius: 7px;
+  border-radius: 10px;
   background: transparent;
-  padding: 0 14px;
-  color: #496078;
+  padding: 0 12px;
+  color: #475569;
   font-size: 13px;
   font-weight: 700;
+  transition: background-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+.pulse-area-rail button:hover {
+  background: var(--pulse-primary-soft);
+  color: var(--pulse-primary-hover);
 }
 
 .pulse-area-rail button[aria-pressed="true"] {
-  background: var(--pulse-navy);
+  background: var(--pulse-primary);
   color: #fff;
+  box-shadow: 0 3px 10px -2px rgba(37, 99, 235, 0.45);
 }
 
-.pulse-finder-actions {
-  display: grid;
-  gap: 8px;
-  margin-top: 10px;
-}
-
+/* Vehicle selector grid inside discovery panel */
 .pulse-vehicle-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 7px;
+  gap: 8px;
 }
 
 .pulse-vehicle-grid button {
-  display: grid;
-  min-height: 72px;
-  place-items: center;
-  align-content: center;
-  gap: 3px;
-  border: 1px solid #becbdd;
-  border-radius: 8px;
-  background: #f7f9fc;
-  color: #496078;
+  display: flex;
+  flex-direction: column;
+  min-height: 68px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 14px;
+  background: #f8fafc;
+  color: #475569;
+  transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s, color 0.15s;
+}
+
+.pulse-vehicle-grid button:hover {
+  border-color: #93c5fd;
+  background: #fff;
+  color: var(--pulse-navy);
 }
 
 .pulse-vehicle-grid button[aria-pressed="true"] {
-  border: 2px solid #bf7a21;
-  background: #fff;
-  color: var(--pulse-navy);
-  box-shadow: 0 0 0 2px #f7e6c8;
+  border-color: var(--pulse-primary);
+  background: var(--pulse-primary-soft);
+  color: var(--pulse-primary-hover);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 
-.pulse-vehicle-grid button span {
-  min-width: 38px;
+.pulse-vehicle-grid button small {
   text-align: center;
-  color: var(--pulse-navy);
+  color: inherit;
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
+  line-height: 1.1;
 }
 
 .pulse-vehicle-grid .pulse-vehicle-icon {
   display: block;
   width: 54px;
-  height: 31px;
+  height: 30px;
   min-width: 54px;
   background-image: url('/parking-vehicles.svg');
   background-size: 300% auto;
   background-repeat: no-repeat;
-  transition: transform 0.17s;
+  transition: transform 0.17s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .pulse-vehicle-grid button[aria-pressed="true"] .pulse-vehicle-icon {
   transform: translateY(-2px);
 }
 
+/* Primary Find Best CTA */
 .pulse-find-button {
   display: flex;
-  min-height: 52px;
+  min-height: 48px;
+  width: 100%;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   border: 0;
-  border-radius: 8px;
-  background: #edaa24;
-  color: #153b63;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  box-shadow: 0 6px 16px -4px rgba(37, 99, 235, 0.45);
+  transition: transform 0.12s, box-shadow 0.15s, filter 0.15s;
 }
 
 .pulse-find-button:hover {
-  background: #dea01e;
+  filter: brightness(1.04);
+  box-shadow: 0 8px 20px -4px rgba(37, 99, 235, 0.52);
 }
 
-.pulse-nearby-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 10px;
-  color: var(--pulse-navy);
-  font-size: 13px;
+.pulse-find-button:active {
+  transform: translateY(1px);
 }
 
-.pulse-nearby-heading span {
-  color: #496078;
-  font-size: 12px;
-}
-
+/* Desktop floating overview pill (bottom-right above MapLibre attribution) */
 .pulse-map-overview {
   position: fixed;
   right: 12px;
-  bottom: 12px;
+  bottom: 40px;
   z-index: 11;
   display: flex;
-  min-height: 68px;
+  min-height: 60px;
   align-items: center;
-  gap: 16px;
-  border: 1px solid #b8c7d5;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.96);
-  padding: 9px 14px;
-  box-shadow: 0 5px 22px rgba(21, 59, 99, 0.12);
+  gap: 14px;
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(10px);
+  padding: 8px 16px;
+  box-shadow: 0 10px 26px -6px rgba(15, 23, 42, 0.12);
 }
 
 .pulse-map-overview div {
   display: grid;
-  min-width: 72px;
+  min-width: 66px;
   text-align: center;
 }
 
 .pulse-map-overview b {
   color: var(--pulse-navy);
   font-size: 18px;
-  line-height: 1.1;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
 }
 
 .pulse-map-overview small {
-  color: #496078;
-  font-size: 10px;
-  font-weight: 700;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .pulse-map-overview i {
   width: 1px;
-  height: 38px;
-  background: #c7d3de;
+  height: 34px;
+  background: #e2e8f0;
 }
 
+.pulse-mobile-nav {
+  display: none;
+}
+
+/* Desktop layout: left sidebar + unobstructed right map canvas */
 @media (min-width: 741px) {
   .safe-bottom {
-    top: 82px;
+    top: 86px;
     right: auto;
     bottom: 12px;
     left: 12px;
-    width: 374px;
+    width: 392px;
+    padding: 0;
   }
 
-  .safe-bottom > div {
+  .safe-bottom>div {
     max-width: none;
   }
 
   .pulse-discovery-panel {
-    max-height: calc(100dvh - 94px);
+    max-height: calc(100dvh - 100px);
     overflow-y: auto;
   }
 
-  .pulse-discovery-panel ul {
-    grid-auto-columns: 100%;
+  .pulse-top-overlay-row {
+    padding-left: 404px;
   }
 }
 
+/* Mobile layout: full-bleed map, compact top bar, bottom sheet above nav bar */
 @media (max-width: 740px) {
   .pulse-map-overview {
     display: none;
   }
 
   .safe-header {
-    z-index: 14;
-  }
-
-  .pulse-header {
-    z-index: 20;
-  }
-
-  .pulse-mobile-search,
-  .pulse-area-rail {
-    pointer-events: auto;
-  }
-
-  .safe-header > .mx-auto.mt-2 {
-    margin-top: 188px;
-  }
-
-  .safe-header {
     padding:
-      calc(env(safe-area-inset-top, 0px) + 8px)
-      calc(env(safe-area-inset-right, 0px) + 8px)
-      8px
-      calc(env(safe-area-inset-left, 0px) + 8px);
+      calc(env(safe-area-inset-top, 0px) + 8px) calc(env(safe-area-inset-right, 0px) + 8px) 0 calc(env(safe-area-inset-left, 0px) + 8px);
   }
 
   .pulse-header {
-    min-height: 60px;
-    border-radius: 12px;
-  }
-
-  .pulse-header-search {
-    display: none;
-  }
-
-  .pulse-mobile-search {
-    position: fixed;
-    top:
-      calc(env(safe-area-inset-top, 0px) + 76px);
-    right: 8px;
-    left: 8px;
-    z-index: 13;
-    display: flex;
-    min-height: 52px;
-    align-items: center;
-    gap: 8px;
-    border: 1px solid #c1cfd9;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.96);
-    padding: 0 14px;
-    box-shadow: 0 5px 18px rgba(21, 59, 99, 0.14);
-  }
-
-  .pulse-mobile-search input {
-    min-width: 0;
-    flex: 1;
-    border: 0;
-    outline: 0;
-    background: transparent;
-  }
-
-  .pulse-area-rail {
-    top:
-      calc(env(safe-area-inset-top, 0px) + 134px);
-    right: 8px;
-    left: 8px;
-    max-width: none;
-  }
-
-  .pulse-header select {
-    max-width: 122px;
-  }
-
-  .pulse-header [aria-haspopup="menu"] {
-    min-width: 44px;
+    min-height: 56px;
+    border-radius: 14px;
   }
 
   .safe-bottom {
-    bottom:
-      calc(env(safe-area-inset-bottom, 0px) + 58px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 60px);
+    padding:
+      0 calc(env(safe-area-inset-right, 0px) + 8px) 8px calc(env(safe-area-inset-left, 0px) + 8px);
   }
 
   .pulse-discovery-panel {
-    border-radius: 16px 16px 0 0;
+    max-height: 52dvh;
+    overflow-y: auto;
+    border-radius: 18px;
   }
 
   .pulse-mobile-nav {
@@ -507,54 +466,66 @@ dialog[open] {
     z-index: 30;
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    min-height: calc(58px + env(safe-area-inset-bottom, 0px));
+    min-height: calc(60px + env(safe-area-inset-bottom, 0px));
     padding:
-      5px
-      env(safe-area-inset-right, 0px)
-      env(safe-area-inset-bottom, 0px)
-      env(safe-area-inset-left, 0px);
-    border-top: 1px solid #c1cfd9;
+      4px env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    border-top: 1px solid #cbd5e1;
     background: rgba(255, 255, 255, 0.98);
+    backdrop-filter: blur(8px);
   }
 
   .pulse-mobile-nav button {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     min-height: 48px;
-    place-items: center;
-    align-content: center;
-    gap: 1px;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
     border: 0;
     background: transparent;
-    color: #5a6d7d;
+    color: #475569;
+    transition: color 0.15s;
   }
 
-  .pulse-mobile-nav button > span {
+  .pulse-mobile-nav button>span.nav-icon {
     display: grid;
-    width: 24px;
-    height: 24px;
+    width: 36px;
+    height: 26px;
     place-items: center;
-    border-radius: 50%;
-    font-size: 14px;
+    border-radius: 999px;
+    font-size: 15px;
+    transition: background-color 0.15s, color 0.15s;
   }
 
   .pulse-mobile-nav button small {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
+    line-height: 1;
   }
 
   .pulse-mobile-nav button.is-active {
-    color: var(--pulse-navy);
+    color: var(--pulse-primary-hover);
   }
 
-  .pulse-mobile-nav button.is-active > span {
-    background: var(--pulse-pale-blue);
+  .pulse-mobile-nav button.is-active>span.nav-icon {
+    background: var(--pulse-primary-soft);
+    color: var(--pulse-primary-hover);
   }
 
   .pulse-mobile-nav button.pulse-mobile-live {
-    color: #a54b10;
+    color: #4338ca;
   }
 
-  .pulse-mobile-nav button.pulse-mobile-live > span {
-    color: #a54b10;
+  .pulse-mobile-nav button.pulse-mobile-live>span.nav-icon {
+    background: #eef2ff;
+    color: #4f46e5;
   }
+}
+
+/* MapLibre attribution compact styling */
+.maplibregl-ctrl-attrib {
+  font-size: 10px !important;
+  background: rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(4px);
+  border-radius: 8px 0 0 0;
 }

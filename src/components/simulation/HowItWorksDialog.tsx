@@ -63,34 +63,39 @@ export function HowItWorksDialog({ open, onClose }: HowItWorksDialogProps) {
       ref={dialogRef}
       closedby="any"
       aria-labelledby="guide-title"
-      className="sheet-shell fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-slate-200 bg-white px-5 pt-2 text-slate-900 shadow-2xl sm:inset-0 sm:m-auto sm:rounded-2xl"
+      className="sheet-shell fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white px-5 pt-2.5 text-slate-900 shadow-2xl sm:inset-0 sm:m-auto sm:rounded-3xl"
       onPointerDown={swipeDown.onPointerDown}
       onPointerUp={swipeDown.onPointerUp}
     >
       <div aria-hidden="true" className="sheet-grabber" />
       <div className="flex items-center justify-between gap-3">
-        <h1 id="guide-title" className="text-xl font-bold text-slate-950">
-          How ParkPulse works
-        </h1>
+        <div>
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-blue-700">
+            Quick tour
+          </p>
+          <h1 id="guide-title" className="text-xl font-extrabold tracking-tight text-slate-950">
+            How ParkPulse works
+          </h1>
+        </div>
         <button
           type="button"
           autoFocus
           onClick={onClose}
-          className="min-h-12 min-w-12 rounded-xl border border-slate-300 px-3 text-base font-medium text-slate-800 hover:bg-slate-100"
+          className="min-h-11 min-w-11 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-bold text-slate-800 transition hover:bg-slate-100"
         >
           Got it
         </button>
       </div>
 
-      <ol className="mt-4 space-y-3">
+      <ol className="mt-4 space-y-2.5">
         {GUIDE_STEPS.map((s) => (
-          <li key={s.num} className="flex gap-3 rounded-xl bg-slate-50 p-3">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-sm font-bold text-white">
+          <li key={s.num} className="flex gap-3 rounded-2xl border border-slate-100 bg-slate-50/90 p-3.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-extrabold text-white shadow-2xs">
               {s.num}
             </span>
             <div>
-              <p className="text-base font-bold text-slate-950">{s.title}</p>
-              <p className="mt-0.5 text-sm leading-snug text-slate-700">{s.body}</p>
+              <p className="text-sm font-bold text-slate-950">{s.title}</p>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600">{s.body}</p>
             </div>
           </li>
         ))}
