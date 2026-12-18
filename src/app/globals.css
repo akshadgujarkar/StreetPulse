@@ -357,50 +357,6 @@ dialog[open] {
   transform: translateY(1px);
 }
 
-/* Desktop floating overview pill (bottom-right above MapLibre attribution) */
-.pulse-map-overview {
-  position: fixed;
-  right: 12px;
-  bottom: 40px;
-  z-index: 11;
-  display: flex;
-  min-height: 60px;
-  align-items: center;
-  gap: 14px;
-  border: 1px solid rgba(226, 232, 240, 0.95);
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(10px);
-  padding: 8px 16px;
-  box-shadow: 0 10px 26px -6px rgba(15, 23, 42, 0.12);
-}
-
-.pulse-map-overview div {
-  display: grid;
-  min-width: 66px;
-  text-align: center;
-}
-
-.pulse-map-overview b {
-  color: var(--pulse-navy);
-  font-size: 18px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.15;
-}
-
-.pulse-map-overview small {
-  color: #475569;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.pulse-map-overview i {
-  width: 1px;
-  height: 34px;
-  background: #e2e8f0;
-}
-
 .pulse-mobile-nav {
   display: none;
 }
@@ -432,10 +388,6 @@ dialog[open] {
 
 /* Mobile layout: full-bleed map, compact top bar, bottom sheet above nav bar */
 @media (max-width: 740px) {
-  .pulse-map-overview {
-    display: none;
-  }
-
   .safe-header {
     padding:
       calc(env(safe-area-inset-top, 0px) + 8px) calc(env(safe-area-inset-right, 0px) + 8px) 0 calc(env(safe-area-inset-left, 0px) + 8px);
@@ -528,4 +480,180 @@ dialog[open] {
   background: rgba(255, 255, 255, 0.78) !important;
   backdrop-filter: blur(4px);
   border-radius: 8px 0 0 0;
+}
+
+/* ── Map chips: one decision metric per zone ─────────────────────────── */
+.pp-chip {
+  --chip-bg: #94a3b8;
+  --chip-fg: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.pp-chip__body {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 4px 9px 4px 5px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+  background: var(--chip-bg);
+  color: var(--chip-fg);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.35);
+  transform-origin: 50% 100%;
+  transition: transform 160ms ease;
+}
+
+.pp-chip__tail {
+  width: 0;
+  height: 0;
+  margin-top: -1px;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 7px solid var(--chip-bg);
+  filter: drop-shadow(0 2px 1px rgba(15, 23, 42, 0.2));
+}
+
+.pp-chip__glyph {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.95);
+  color: var(--chip-bg-strong, var(--chip-bg));
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.pp-chip__vehicle svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.pp-chip--free { --chip-bg: #15803d; }
+.pp-chip--likely-free { --chip-bg: #86efac; --chip-fg: #14532d; --chip-bg-strong: #15803d; }
+.pp-chip--usually { --chip-bg: #94a3b8; --chip-fg: #ffffff; --chip-bg-strong: #475569; }
+.pp-chip--tight { --chip-bg: #f59e0b; --chip-fg: #451a03; --chip-bg-strong: #b45309; }
+.pp-chip--full { --chip-bg: #dc2626; }
+.pp-chip--closed { --chip-bg: #cbd5e1; --chip-fg: #334155; --chip-bg-strong: #64748b; }
+
+.pp-chip--best .pp-chip__body {
+  transform: scale(1.3);
+}
+
+.pp-chip--best .pp-chip__tail {
+  margin-top: 6px;
+}
+
+.pp-chip__best {
+  position: absolute;
+  left: 50%;
+  top: -15px;
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.pp-chip--compact .pp-chip__body {
+  min-height: 24px;
+  padding: 2px 7px 2px 3px;
+  font-size: 11px;
+}
+
+.pp-chip--compact .pp-chip__glyph {
+  width: 15px;
+  height: 15px;
+  font-size: 9px;
+}
+
+.pp-chip--compact .pp-chip__vehicle svg {
+  width: 13px;
+  height: 13px;
+}
+
+.pp-chip.is-selected .pp-chip__body {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 1px;
+}
+
+.pp-chip:focus-visible .pp-chip__body {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.pp-chip:hover .pp-chip__body {
+  filter: brightness(1.05);
+}
+
+/* Destination flag */
+.pp-dest svg {
+  display: block;
+  width: 24px;
+  height: 32px;
+  filter: drop-shadow(0 2px 2px rgba(15, 23, 42, 0.3));
+}
+
+/* Map legend: what the red and green strips mean */
+.pp-map-legend {
+  display: inline-flex;
+  gap: 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  padding: 5px 10px;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 4px 14px -4px rgba(15, 23, 42, 0.2);
+}
+
+.pp-map-legend span {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pp-legend-strip {
+  display: inline-block;
+  width: 16px;
+  height: 5px;
+  border-radius: 3px;
+}
+
+.pp-legend-strip--ok { background: #22c55e; }
+.pp-legend-strip--no { background: #ef4444; opacity: 0.75; }
+
+@media (max-width: 740px) {
+  .pp-map-legend {
+    gap: 8px;
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-chip__body {
+    transition: none;
+  }
 }

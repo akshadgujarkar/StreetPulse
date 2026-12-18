@@ -111,17 +111,19 @@ export interface FilterAndRankParams {
   origin: LatLng;
   destination: LatLng | null;
   now?: Date;
+  /** How many open zones to recommend. Defaults to 3. */
+  limit?: number;
 }
 
 export interface DiscoveryResult {
   /** Zones compatible with the chosen vehicle (open zones + closed zones drawn greyed on map). */
   visibleZones: RankedZone[];
-  /** Up to 3 best open recommendations, ordered lowest expectedCostSeconds first. */
+  /** Up to `limit` best open recommendations, ordered lowest expectedCostSeconds first. */
   recommendations: RankedZone[];
 }
 
 export function filterAndRankZones(params: FilterAndRankParams): DiscoveryResult {
-  const { zones, availability, vehicle, origin, destination, now = new Date() } = params;
+  const { zones, availability, vehicle, origin, destination, now = new Date(), limit = 3 } = params;
   const availMap = new Map<string, AvailabilityItemDto>();
   for (const item of availability) {
     availMap.set(`${item.zoneId}:${item.group}`, item);
@@ -157,7 +159,7 @@ export function filterAndRankZones(params: FilterAndRankParams): DiscoveryResult
   const recommendations = visibleZones
     .filter((item) => item.isOpen)
     .sort((a, b) => a.costSeconds - b.costSeconds)
-    .slice(0, 3);
+    .slice(0, limit);
 
   return { visibleZones, recommendations };
 }

@@ -1,7 +1,6 @@
 'use client';
 
 import type { Observation } from '@/lib/availability/estimator';
-import type { UserRole } from '@/hooks/useAuth';
 import {
   isValidPolygonGeometry,
   type AvailabilityItemDto,
@@ -10,14 +9,12 @@ import {
   type ZoneDto,
 } from '@/lib/zones/types';
 import { NAGPUR_PRESETS, type SimulatedFacility } from './nagpurFacilities';
-import { ALL_NAGPUR_ZONES, NAGPUR_PROXY_ZONES } from './nagpurLanes';
+import { ALL_NAGPUR_ZONES } from './nagpurLanes';
 import { computeSimulatedAvailability, type SimObsInput } from './simEngine';
 
 const SIM_STORAGE_KEY = 'parkpulse:simulation-state:v2';
 const SIM_CHANGE_EVENT = 'parkpulse:simulation-change';
 
-export type SimRole = 'GUEST' | UserRole;
-export type SimDataSource = 'excel' | 'proxy';
 export type SimWorkflowStep = 'discover' | 'driving' | 'arrived' | 'parked' | 'expired' | 'vacated';
 
 export interface SimZoneRecord extends SimulatedFacility {
@@ -48,11 +45,7 @@ export interface SimParkingSession {
 }
 
 export interface SimState {
-  enabled: boolean;
-  dataSource: SimDataSource;
-  liveFeedRunning: boolean;
   view3D: boolean;
-  role: SimRole;
   staticPosition: LatLng;
   presetId: string;
   workflowStep: SimWorkflowStep;
@@ -62,8 +55,6 @@ export interface SimState {
   intent: { zoneId: string; group: VehicleGroup; expiresAtMs: number } | null;
   session: SimParkingSession | null;
   zones: SimZoneRecord[];
-  proxyZones: SimZoneRecord[];
-  attendantZoneIds: string[];
 }
 
 function toSimRecords(list: ReadonlyArray<SimulatedFacility>): SimZoneRecord[] {
@@ -76,11 +67,7 @@ function toSimRecords(list: ReadonlyArray<SimulatedFacility>): SimZoneRecord[] {
 
 export function createDefaultSimState(): SimState {
   return {
-    enabled: true,
-    dataSource: 'excel',
-    liveFeedRunning: true,
-    view3D: true,
-    role: 'DRIVER',
+    view3D: false,
     staticPosition: NAGPUR_PRESETS[0].coords,
     presetId: NAGPUR_PRESETS[0].id,
     workflowStep: 'discover',
@@ -90,8 +77,6 @@ export function createDefaultSimState(): SimState {
     intent: null,
     session: null,
     zones: toSimRecords(ALL_NAGPUR_ZONES),
-    proxyZones: toSimRecords(NAGPUR_PROXY_ZONES),
-    attendantZoneIds: ALL_NAGPUR_ZONES.slice(0, 4).map((z) => z.id),
   };
 }
 
@@ -123,15 +108,8 @@ export function readSimState(): SimState {
         Array.isArray(parsed.zones) && parsed.zones.length > 0
           ? parsed.zones
           : DEFAULT_SIM_STATE.zones,
-      proxyZones:
-        Array.isArray(parsed.proxyZones) && parsed.proxyZones.length > 0
-          ? parsed.proxyZones
-          : DEFAULT_SIM_STATE.proxyZones,
       observations: Array.isArray(parsed.observations) ? parsed.observations : [],
       feedEvents: Array.isArray(parsed.feedEvents) ? parsed.feedEvents : [],
-      attendantZoneIds: Array.isArray(parsed.attendantZoneIds)
-        ? parsed.attendantZoneIds
-        : DEFAULT_SIM_STATE.attendantZoneIds,
     };
     return cachedParsed;
   } catch {
@@ -167,7 +145,7 @@ export function subscribeSimState(callback: () => void): () => void {
 }
 
 export function getActivePool(state: SimState): SimZoneRecord[] {
-  return state.dataSource === 'proxy' ? state.proxyZones : state.zones;
+  return state.zones;
 }
 
 export function getSimVerifiedZones(state: SimState): ZoneDto[] {
