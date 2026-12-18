@@ -13,6 +13,7 @@ import {
 import type { LiveFix } from '@/hooks/useLocation';
 import { encodeGeohash6 } from '@/lib/geo/geohash';
 import { FALLBACK_GLYPH_URL, MAP_STYLE_URL, NAGPUR_CENTER } from '@/lib/map/config';
+import type { DrivingRoute } from '@/lib/map/routing';
 import { zoneMetric, zoneStatus } from '@/lib/zones/presentation';
 import { getMappedSlotsForGroup, type LatLng, type RankedZone } from '@/lib/zones/types';
 
@@ -28,7 +29,7 @@ interface ParkingMapProps {
   /** Any change (vehicle, language…) re-fits the camera. */
   fitKey?: string;
   view3D?: boolean;
-  tripRoute?: { from: LatLng; to: LatLng } | null;
+  tripRoute?: DrivingRoute | null;
   onSelectZone: (zoneId: string) => void;
   onDropDestination: (coords: LatLng) => void;
   onMoveCar?: (coords: LatLng) => void;
@@ -61,11 +62,6 @@ const STATUS_COLOR: Record<string, string> = {
   FULL: '#dc2626',
   CLOSED: '#cbd5e1',
 };
-
-const TWO_WHEELER_SVG =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="16.5" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18.5" cy="16.5" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 16.5 10 9h4l4.5 7.5M14 9l-1.5-3H16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const CAR_SVG =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15.5V12l2-5h12l2 5v3.5a1 1 0 0 1-1 1h-1.2a2.3 2.3 0 0 1-4.6 0h-2.4a2.3 2.3 0 0 1-4.6 0H5a1 1 0 0 1-1-1ZM5.5 11.5h13l-1.4-3.4H6.9Z" fill="currentColor"/></svg>';
 
 function buildCirclePolygon(center: LatLng, radiusMetres: number, steps = 32) {
   const coords: number[][] = [];
@@ -176,13 +172,13 @@ function buildChipElement(
   el.innerHTML = `
     <span class="pp-chip__body">
       ${opts.best ? '<span class="pp-chip__best">Best</span>' : ''}
-      <span class="pp-chip__glyph" aria-hidden="true"></span>
-      <span class="pp-chip__vehicle">${item.group === 'TWO_WHEELER' ? TWO_WHEELER_SVG : CAR_SVG}</span>
-      <span class="pp-chip__metric"></span>
+      <span class="pp-chip__glyph" aria-hidden="true">P</span>
     </span>
-    <span class="pp-chip__tail" aria-hidden="true"></span>`;
-  (el.querySelector('.pp-chip__glyph') as HTMLElement).textContent = status.glyph;
-  (el.querySelector('.pp-chip__metric') as HTMLElement).textContent = metric.short;
+    <span class="pp-chip__tail" aria-hidden="true"></span>
+    <span class="pp-chip__name"></span>`;
+  const name = el.querySelector('.pp-chip__name') as HTMLElement;
+  name.textContent = item.zone.name;
+  name.title = item.zone.name;
   el.addEventListener('click', (event) => {
     event.stopPropagation();
     onSelect(item.zone.id);
@@ -627,10 +623,7 @@ export function ParkingMap({
                 properties: {},
                 geometry: {
                   type: 'LineString',
-                  coordinates: [
-                    [tripRoute.from.lng, tripRoute.from.lat],
-                    [tripRoute.to.lng, tripRoute.to.lat],
-                  ],
+                  coordinates: tripRoute.coordinates.map(([lng, lat]) => [lng, lat]),
                 },
               },
             ],

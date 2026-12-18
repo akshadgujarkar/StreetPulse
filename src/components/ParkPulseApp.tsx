@@ -6,6 +6,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { ParkedSpotRecord } from '@/hooks/useArrivalPrompt';
 import type { LiveFix } from '@/hooks/useLocation';
 import { buildGoogleMapsDirectionsUrl, pointInsideZone, type ObsKind } from '@/lib/reporting/reports';
+import {
+  fetchDrivingRoute,
+  pointAlongRoute,
+  type DrivingRoute,
+  type RouteCoordinate,
+} from '@/lib/map/routing';
 import { NAGPUR_PRESETS } from '@/lib/simulation/nagpurFacilities';
 import {
   addSimObservation,
@@ -134,11 +140,12 @@ export function ParkPulseApp() {
   const [slotDurationSeconds, setSlotDurationSeconds] = useState<number>(3600);
   const [drivingCarPos, setDrivingCarPos] = useState<LatLng | null>(null);
   const [drivingZoneName, setDrivingZoneName] = useState<string>('');
-  const [tripRoute, setTripRoute] = useState<{ from: LatLng; to: LatLng } | null>(null);
+  const [tripRoute, setTripRoute] = useState<DrivingRoute | null>(null);
   const [expiryNotifiedSessionStart, setExpiryNotifiedSessionStart] = useState<number | null>(null);
 
   const pickerDialogRef = useRef<HTMLDialogElement | null>(null);
   const tripRafRef = useRef<number>(0);
+  const tripRequestRef = useRef(0);
 
   useEffect(() => {
     const dlg = pickerDialogRef.current;
@@ -363,16 +370,31 @@ export function ParkPulseApp() {
   );
 
   const startAnimatedTrip = useCallback(
-    (item: RankedZone) => {
+    async (item: RankedZone) => {
       if (tripRafRef.current) {
         cancelAnimationFrame(tripRafRef.current);
       }
 
       const startPos = simState.staticPosition;
       const endPos = item.center;
+      const requestId = ++tripRequestRef.current;
+      setTripRoute(null);
+      setSimStatus('Finding a road route…');
+
+      let routeCoordinates: RouteCoordinate[];
+      try {
+        routeCoordinates = await fetchDrivingRoute(startPos, endPos);
+      } catch {
+        if (requestId === tripRequestRef.current) {
+          setSimStatus('Could not find a road route. Please try again.');
+        }
+        return;
+      }
+      if (requestId !== tripRequestRef.current) return;
+
       setSelectedZoneId(null);
       setSimIntent(item.zone.id, item.group);
-      setTripRoute({ from: startPos, to: endPos });
+      setTripRoute({ from: startPos, to: endPos, coordinates: routeCoordinates });
       setDrivingZoneName(item.zone.name);
       writeSimState((prev) => ({
         ...prev,
@@ -384,16 +406,13 @@ export function ParkPulseApp() {
       const reduced =
         typeof window !== 'undefined' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const durationMs = reduced ? 100 : 1800;
+      const durationMs = reduced ? 100 : 5000;
       const startTime = performance.now();
 
       const animateStep = (now: number) => {
         const t = Math.min(1, (now - startTime) / durationMs);
         const eased = 1 - (1 - t) ** 3;
-        setDrivingCarPos({
-          lat: startPos.lat + (endPos.lat - startPos.lat) * eased,
-          lng: startPos.lng + (endPos.lng - startPos.lng) * eased,
-        });
+        setDrivingCarPos(pointAlongRoute(routeCoordinates, eased));
 
         if (t < 1) {
           tripRafRef.current = requestAnimationFrame(animateStep);
@@ -423,7 +442,7 @@ export function ParkPulseApp() {
       setSimStatus('No open parking zones match your selected vehicle here.');
       return;
     }
-    startAnimatedTrip(target);
+    void startAnimatedTrip(target);
   }, [discovery.recommendations, startAnimatedTrip]);
 
   const handleGo = useCallback(async (item: RankedZone) => {

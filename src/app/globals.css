@@ -482,7 +482,7 @@ dialog[open] {
   border-radius: 8px 0 0 0;
 }
 
-/* ── Map chips: one decision metric per zone ─────────────────────────── */
+/* ── Map chips: compact availability marker and zone name ────────────── */
 .pp-chip {
   --chip-bg: #94a3b8;
   --chip-fg: #ffffff;
@@ -494,20 +494,23 @@ dialog[open] {
   padding: 0;
   cursor: pointer;
   font: inherit;
+  position: relative;
 }
 
 .pp-chip__body {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-height: 30px;
-  padding: 4px 9px 4px 5px;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
   border-radius: 999px;
   border: 2px solid #ffffff;
   background: var(--chip-bg);
   color: var(--chip-fg);
-  font-size: 13px;
+  font-size: 19px;
   font-weight: 800;
   line-height: 1;
   white-space: nowrap;
@@ -529,21 +532,35 @@ dialog[open] {
 
 .pp-chip__glyph {
   display: inline-flex;
-  width: 18px;
-  height: 18px;
+  width: auto;
+  height: auto;
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.95);
-  color: var(--chip-bg-strong, var(--chip-bg));
-  font-size: 11px;
+  background: none;
+  color: var(--chip-fg);
+  font-size: 19px;
   font-weight: 900;
 }
 
-.pp-chip__vehicle svg {
-  display: block;
-  width: 16px;
-  height: 16px;
+.pp-chip__name {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 118px;
+  overflow: hidden;
+  padding: 2px 5px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #334155;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
 }
 
 .pp-chip--free { --chip-bg: #15803d; }
@@ -577,20 +594,14 @@ dialog[open] {
 }
 
 .pp-chip--compact .pp-chip__body {
-  min-height: 24px;
-  padding: 2px 7px 2px 3px;
-  font-size: 11px;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  font-size: 16px;
 }
 
 .pp-chip--compact .pp-chip__glyph {
-  width: 15px;
-  height: 15px;
-  font-size: 9px;
-}
-
-.pp-chip--compact .pp-chip__vehicle svg {
-  width: 13px;
-  height: 13px;
+  font-size: 16px;
 }
 
 .pp-chip.is-selected .pp-chip__body {
