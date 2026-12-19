@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterAndRankZones, stateLabel } from './filterAndRank';
+import { filterAndRankZones, findNextRecommendation, stateLabel } from './filterAndRank';
 import type { AvailabilityItemDto, ZoneDto } from './types';
 
 function makeZone(
@@ -48,6 +48,24 @@ function makeZone(
 const TWO_PM_IST = new Date(Date.UTC(2026, 11, 17, 8, 30, 0));
 
 describe('filterAndRankZones', () => {
+  it('returns a different nearby recommendation after a zone is marked full', () => {
+    const zones = [
+      makeZone('full', 0.0001),
+      makeZone('next', 0.0005),
+      makeZone('third', 0.001),
+    ];
+    const result = filterAndRankZones({
+      zones,
+      availability: [],
+      vehicle: 'HATCHBACK',
+      origin: { lat: 21.1458, lng: 79.0882 },
+      destination: null,
+      now: TWO_PM_IST,
+    });
+
+    expect(findNextRecommendation(result.recommendations, 'full')?.zone.id).toBe('next');
+  });
+
   it('excludes zones that do not allow the selected vehicle class', () => {
     const zones = [
       makeZone('2w', 0.0005, { group: 'TWO_WHEELER', classes: ['TWO_WHEELER'] }),

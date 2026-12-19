@@ -39,7 +39,6 @@ interface ParkingMapProps {
 const MAX_CHIPS = 5;
 const CHIP_ZOOM = 16;
 
-const ZONES_SOURCE = 'parkpulse-zones';
 const DOTS_SOURCE = 'parkpulse-zone-dots';
 const MAPPED_SLOTS_SOURCE = 'parkpulse-mapped-slots';
 const USER_SOURCE = 'parkpulse-user';
@@ -171,14 +170,8 @@ function buildChipElement(
   el.setAttribute('aria-pressed', String(opts.selected));
   el.innerHTML = `
     <span class="pp-chip__body">
-      ${opts.best ? '<span class="pp-chip__best">Best</span>' : ''}
       <span class="pp-chip__glyph" aria-hidden="true">P</span>
-    </span>
-    <span class="pp-chip__tail" aria-hidden="true"></span>
-    <span class="pp-chip__name"></span>`;
-  const name = el.querySelector('.pp-chip__name') as HTMLElement;
-  name.textContent = item.zone.name;
-  name.title = item.zone.name;
+    </span>`;
   el.addEventListener('click', (event) => {
     event.stopPropagation();
     onSelect(item.zone.id);
@@ -329,27 +322,6 @@ export function ParkingMap({
         paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.1 },
       });
 
-      // Legal side-lane polygons / strips (green). State lives on the chip, not here.
-      map.addSource(ZONES_SOURCE, { type: 'geojson', data: EMPTY_FC });
-      map.addLayer({
-        id: 'parkpulse-zones-fill',
-        type: 'fill',
-        source: ZONES_SOURCE,
-        paint: {
-          'fill-color': ['case', ['boolean', ['get', 'open'], true], '#22c55e', '#cbd5e1'],
-          'fill-opacity': ['case', ['boolean', ['get', 'selected'], false], 0.55, 0.32],
-        },
-      });
-      map.addLayer({
-        id: 'parkpulse-zones-line',
-        type: 'line',
-        source: ZONES_SOURCE,
-        paint: {
-          'line-color': ['case', ['boolean', ['get', 'open'], true], '#15803d', '#94a3b8'],
-          'line-width': ['case', ['boolean', ['get', 'selected'], false], 3, 1.5],
-        },
-      });
-
       map.addSource(MAPPED_SLOTS_SOURCE, { type: 'geojson', data: EMPTY_FC });
       map.addLayer({
         id: 'parkpulse-mapped-slots-line',
@@ -433,7 +405,7 @@ export function ParkingMap({
       setZoomedIn((prev) => (prev === next ? prev : next));
     });
 
-    for (const layer of ['parkpulse-zone-dots', 'parkpulse-zones-fill']) {
+    for (const layer of ['parkpulse-zone-dots']) {
       map.on('mouseenter', layer, () => {
         map.getCanvas().style.cursor = 'pointer';
       });
@@ -444,7 +416,7 @@ export function ParkingMap({
 
     map.on('click', (e: MapMouseEvent) => {
       const hits = map.queryRenderedFeatures(e.point, {
-        layers: ['parkpulse-zone-dots', 'parkpulse-zones-fill'],
+        layers: ['parkpulse-zone-dots'],
       });
       const zoneId = hits[0]?.properties?.zoneId;
       if (typeof zoneId === 'string') {
@@ -512,19 +484,6 @@ export function ParkingMap({
     if (!map || !mapReady) return;
     const top = new Set(topKey ? topKey.split(',') : []);
 
-    (map.getSource(ZONES_SOURCE) as GeoJSONSource | undefined)?.setData({
-      type: 'FeatureCollection',
-      features: visibleZones.map((item) => ({
-        type: 'Feature' as const,
-        properties: {
-          zoneId: item.zone.id,
-          open: item.isOpen,
-          selected: item.zone.id === selectedZoneId,
-        },
-        geometry: item.zone.geometry,
-      })),
-    });
-
     (map.getSource(DOTS_SOURCE) as GeoJSONSource | undefined)?.setData({
       type: 'FeatureCollection',
       features: visibleZones
@@ -576,7 +535,7 @@ export function ParkingMap({
         { best, compact, selected, hasDestination },
         (id) => onSelectZoneRef.current(id),
       );
-      const marker = new Marker({ element: el, anchor: 'bottom' })
+      const marker = new Marker({ element: el, anchor: 'center' })
         .setLngLat([item.center.lng, item.center.lat])
         .addTo(map);
       marker.getElement().style.zIndex = selected ? '30' : best ? '20' : compact ? '5' : '10';

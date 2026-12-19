@@ -27,6 +27,7 @@ import {
 } from '@/lib/simulation/simClientStore';
 import {
   filterAndRankZones,
+  findNextRecommendation,
   formatReportAge,
   polygonCenter,
 } from '@/lib/zones/filterAndRank';
@@ -135,6 +136,7 @@ export function ParkPulseApp() {
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [recenterSignal, setRecenterSignal] = useState(0);
   const [simArrivalZone, setSimArrivalZone] = useState<RankedZone | null>(null);
+  const [fullZoneId, setFullZoneId] = useState<string | null>(null);
   const [simStatus, setSimStatus] = useState<string | null>(null);
   const [simNowMs, setSimNowMs] = useState<number>(0);
   const [slotDurationSeconds, setSlotDurationSeconds] = useState<number>(3600);
@@ -270,12 +272,9 @@ export function ParkPulseApp() {
     [discovery.visibleZones, selectedZoneId],
   );
 
-  const activeIntentZoneId = simArrivalZone?.zone.id;
-
   const nextRecommendation = useMemo(() => {
-    if (!activeIntentZoneId) return discovery.recommendations[0] ?? null;
-    return discovery.recommendations.find((z) => z.zone.id !== activeIntentZoneId) ?? null;
-  }, [activeIntentZoneId, discovery.recommendations]);
+    return findNextRecommendation(discovery.recommendations, fullZoneId);
+  }, [fullZoneId, discovery.recommendations]);
 
   const handlePresetChange = useCallback((presetId: string) => {
     const preset = NAGPUR_PRESETS.find((p) => p.id === presetId);
@@ -460,6 +459,7 @@ export function ParkPulseApp() {
       setSimArrivalZone(null);
 
       if (choice === 'DID_NOT_GO') {
+        setFullZoneId(null);
         writeSimState((prev) => ({ ...prev, intent: null, workflowStep: 'discover' }));
         return { ok: true };
       }
@@ -485,9 +485,11 @@ export function ParkPulseApp() {
         }));
         setSimNowMs(now);
         setSimStatus(null);
+        setFullZoneId(null);
         return { ok: true };
       }
 
+      setFullZoneId(target.zone.id);
       writeSimState((prev) => ({ ...prev, workflowStep: 'discover' }));
       setSimStatus(`Marked ${target.zone.name} full — next best option suggested.`);
       return { ok: true, markedFullZoneId: target.zone.id };

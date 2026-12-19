@@ -27,6 +27,7 @@ export function polygonCenter(geometry: GeoJsonPolygon): LatLng {
   if (ring.length === 0) {
     return { lat: 0, lng: 0 };
   }
+
   const hasClosingPoint =
     ring.length > 1 &&
     ring[0][0] === ring[ring.length - 1][0] &&
@@ -42,6 +43,14 @@ export function polygonCenter(geometry: GeoJsonPolygon): LatLng {
     lat: sumLat / points.length,
     lng: sumLng / points.length,
   };
+}
+
+export function findNextRecommendation(
+  recommendations: ReadonlyArray<RankedZone>,
+  excludedZoneId: string | null,
+): RankedZone | null {
+  if (!excludedZoneId) return recommendations[0] ?? null;
+  return recommendations.find((item) => item.zone.id !== excludedZoneId) ?? null;
 }
 
 export function findCapacityForVehicle(
