@@ -52,6 +52,7 @@ export interface TrafficSimState {
   /** Persistent wave factor per lane to create realistic non-stationary demand surges. */
   laneWaveByLane: Record<string, number>;
   nextVehicleId: number;
+  pendingSimSeconds: number;
   lastAccuracyCheckMs: number;
   accuracy: LaneAccuracyStats;
 }
@@ -84,7 +85,7 @@ const MAX_STORED_EVENTS = 600;
 const EVENT_RETENTION_MS = 95 * 60 * 1000;
 
 export function nextPrng(state: number): { value: number; nextState: number } {
-  let t = (state + 0x6d2b79f5) | 0;
+  const t = (state + 0x6d2b79f5) | 0;
   let r = Math.imul(t ^ (t >>> 15), 1 | t);
   r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
   const value = ((r ^ (r >>> 14)) >>> 0) / 4294967296;
@@ -168,6 +169,7 @@ export function createTrafficSimState(options?: {
     events: [],
     laneWaveByLane,
     nextVehicleId,
+    pendingSimSeconds: 0,
     lastAccuracyCheckMs: simTimeMs,
     accuracy: {
       totalChecks: 0,
@@ -244,7 +246,16 @@ export function advanceTrafficSim(
 ): TrafficSimState {
   if (prev.paused || dtSimSeconds <= 0) return prev;
 
-  const steps = Math.max(1, Math.round(dtSimSeconds / SUBSTEP_SECONDS));
+  const totalPending = (prev.pendingSimSeconds ?? 0) + dtSimSeconds;
+  const steps = Math.floor(totalPending / SUBSTEP_SECONDS);
+  const pendingSimSeconds = totalPending - steps * SUBSTEP_SECONDS;
+  if (steps <= 0) {
+    return {
+      ...prev,
+      pendingSimSeconds,
+    };
+  }
+
   const rngHolder = { rngState: prev.rngState };
   let simTimeMs = prev.simTimeMs;
   let nextVehicleId = prev.nextVehicleId;
@@ -469,6 +480,7 @@ export function advanceTrafficSim(
     events: events.slice(-MAX_STORED_EVENTS),
     laneWaveByLane,
     nextVehicleId,
+    pendingSimSeconds,
     lastAccuracyCheckMs,
     accuracy,
   };
@@ -601,6 +613,10 @@ export function recordManualDriverEvent(
     },
     events: events.slice(-MAX_STORED_EVENTS),
   };
+}
+
+export function getEffectiveSimTimeMs(state: Pick<TrafficSimState, 'simTimeMs' | 'pendingSimSeconds'>): number {
+  return state.simTimeMs + Math.round((state.pendingSimSeconds ?? 0) * 1000);
 }
 
 export function getAccuracyPercentages(accuracy: LaneAccuracyStats): {

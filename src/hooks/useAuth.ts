@@ -6,7 +6,7 @@ import { getBrowserSupabaseClient } from '@/lib/supabase/browser';
 import { hasPublicSupabaseEnv } from '@/lib/supabase/env';
 import type { VehicleClass } from '@/lib/zones/types';
 
-export type UserRole = 'DRIVER' | 'ATTENDANT' | 'ADMIN';
+export type UserRole = 'DRIVER' | 'ADMIN';
 
 export interface AuthState {
   user: User | null;
@@ -35,7 +35,7 @@ export function useAuth(
         .maybeSingle();
 
       if (data) {
-        if (data.role === 'DRIVER' || data.role === 'ATTENDANT' || data.role === 'ADMIN') {
+        if (data.role === 'DRIVER' || data.role === 'ADMIN') {
           setRole(data.role);
         }
         if (localVehicle && data.vehicle_class !== localVehicle) {

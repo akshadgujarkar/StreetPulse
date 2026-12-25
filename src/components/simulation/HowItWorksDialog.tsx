@@ -11,23 +11,23 @@ interface HowItWorksDialogProps {
 const GUIDE_STEPS = [
   {
     num: '1',
-    title: 'Pick your vehicle & Nagpur area',
-    body: 'Tap the top pills to pick your vehicle (2-Wheeler, Hatchback, Sedan, SUV) and area (Sitabuldi, Sadar, Civil Lines, Dharampeth). You can also tap the map to search near a destination.',
+    title: 'Software-only lane chance (SIMULATED)',
+    body: 'No sensors, cameras, or attendants. Every lane shows an estimated chance of parking (0–100%), confidence, and last updated time — never a booked or guaranteed slot.',
   },
   {
     num: '2',
-    title: 'Select a verified 3D zone polygon',
-    body: 'Verified zones appear as 3D polygons (green solid = likely free, amber dashed = may be tight, red dotted = likely full). Individual spaces appear inside a polygon only when physically mapped.',
+    title: 'Hourly baseline + app-user events',
+    body: 'Estimates start from each lane’s hourly usual occupancy (weekday, weekend, or event day) and adjust from PARKED, LEFT, and PASSED_WITHOUT_PARKING app events, fading back over a 10-minute half-life.',
   },
   {
     num: '3',
-    title: 'Tap "Drive & Park here" to simulate the trip',
-    body: 'Watch your car drive along the route on the 3D map. When you arrive, confirm "Parked" (starts your stay timer) or "It was full" (instantly suggests the next best zone).',
+    title: 'Green / Amber / Red lane ranking',
+    body: 'Drop a destination pin or search Sitabuldi landmarks. ParkPulse recommends the best lane by estimated chance of parking and walking distance.',
   },
   {
     num: '4',
-    title: 'Get notified when your timer ends',
-    body: 'When your stay timer reaches 00:00, an alert notifies you. Tap "I am leaving" to report an open space back to the live Nagpur feed for the next driver.',
+    title: 'Inspect truth vs estimate in the Demo screen',
+    body: 'Switch to the Demo tab to compare simulated true occupancy against the blind estimator, adjust app adoption (5%–50%), control speed (1x/10x/60x), and trigger rush hour, local events, or non-app lane floods.',
   },
 ];
 
@@ -71,7 +71,7 @@ export function HowItWorksDialog({ open, onClose }: HowItWorksDialogProps) {
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-[11px] font-extrabold uppercase tracking-wider text-blue-700">
-            Quick tour
+            SIMULATED · Quick tour
           </p>
           <h1 id="guide-title" className="text-xl font-extrabold tracking-tight text-slate-950">
             How ParkPulse works

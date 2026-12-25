@@ -533,12 +533,10 @@ dialog[open] {
   font-weight: 900;
 }
 
-.pp-chip--free { --chip-bg: #15803d; }
-.pp-chip--likely-free { --chip-bg: #86efac; --chip-fg: #14532d; --chip-bg-strong: #15803d; }
-.pp-chip--usually { --chip-bg: #94a3b8; --chip-fg: #ffffff; --chip-bg-strong: #475569; }
-.pp-chip--tight { --chip-bg: #f59e0b; --chip-fg: #451a03; --chip-bg-strong: #b45309; }
-.pp-chip--full { --chip-bg: #dc2626; }
-.pp-chip--closed { --chip-bg: #cbd5e1; --chip-fg: #334155; --chip-bg-strong: #64748b; }
+.pp-chip--likely { --chip-bg: #15803d; --chip-fg: #ffffff; }
+.pp-chip--uncertain { --chip-bg: #f59e0b; --chip-fg: #451a03; }
+.pp-chip--unlikely { --chip-bg: #dc2626; --chip-fg: #ffffff; }
+.pp-chip--closed { --chip-bg: #cbd5e1; --chip-fg: #334155; }
 
 .pp-chip--best .pp-chip__body {
   transform: scale(1.3);

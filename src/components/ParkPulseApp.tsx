@@ -5,26 +5,27 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ParkedSpotRecord } from '@/hooks/useArrivalPrompt';
 import type { LiveFix } from '@/hooks/useLocation';
-import { buildGoogleMapsDirectionsUrl, pointInsideZone, type ObsKind } from '@/lib/reporting/reports';
 import {
   fetchDrivingRoute,
   pointAlongRoute,
   type DrivingRoute,
   type RouteCoordinate,
 } from '@/lib/map/routing';
+import { buildGoogleMapsDirectionsUrl, pointInsideZone } from '@/lib/reporting/reports';
 import { NAGPUR_PRESETS } from '@/lib/simulation/nagpurFacilities';
 import {
-  addSimObservation,
-  emitRandomLiveFeedTick,
+  emitDriverAppEvent,
   getServerSimSnapshot,
   getSimAvailability,
-  getSimVerifiedZones,
+  getSimLanes,
   readSimState,
-  seedInitialLiveFeed,
   setSimIntent,
+  stepTrafficSimTick,
   subscribeSimState,
   writeSimState,
 } from '@/lib/simulation/simClientStore';
+import { formatSimIstClock, getEffectiveSimTimeMs } from '@/lib/simulation/trafficSim';
+import { subscribeOptionalLaneEvents } from '@/lib/supabase/realtime';
 import {
   filterAndRankZones,
   findNextRecommendation,
@@ -32,18 +33,19 @@ import {
   polygonCenter,
 } from '@/lib/zones/filterAndRank';
 import { zoneMetric, zoneStatus, type ZoneStatusKey } from '@/lib/zones/presentation';
-import { type LatLng, type RankedZone, type VehicleClass } from '@/lib/zones/types';
+import { type AppEventKind, type LatLng, type RankedZone, type VehicleClass } from '@/lib/zones/types';
 import { ParkingMap } from './map/ParkingMap';
 import { VehiclePicker } from './onboarding/VehiclePicker';
 import { ArrivalPrompt } from './prompts/ArrivalPrompt';
 import { ParkedBar } from './prompts/ParkedBar';
 import { ZoneSheet } from './sheets/ZoneSheet';
+import { DemoDashboard } from './simulation/DemoDashboard';
 import { HowItWorksDialog } from './simulation/HowItWorksDialog';
 
 const VEHICLE_STORAGE_KEY = 'parkpulse:vehicle:v1';
 const VEHICLE_CHANGE_EVENT = 'parkpulse:vehicle-change';
 
-const emptySubscribe = () => () => { };
+const emptySubscribe = () => () => {};
 
 function subscribeVehicleStorage(callback: () => void): () => void {
   window.addEventListener('storage', callback);
@@ -72,40 +74,10 @@ function saveStoredVehicle(next: VehicleClass): void {
   }
 }
 
-function playSlotExpiryChime(): void {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-    for (const [offset, freq] of [
-      [0, 587.33],
-      [0.16, 880],
-    ] as const) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + offset);
-      gain.gain.setValueAtTime(0.08, now + offset);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.25);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + offset);
-      osc.stop(now + offset + 0.26);
-    }
-  } catch {
-    // Ignore audio context blocks
-  }
-}
-
 const STATUS_PILL_CLASS: Record<ZoneStatusKey, string> = {
-  FREE: 'bg-green-700 text-white border-green-700',
-  LIKELY_FREE: 'bg-green-200 text-green-950 border-green-300',
-  USUALLY: 'bg-slate-400 text-white border-slate-400',
-  TIGHT: 'bg-amber-400 text-amber-950 border-amber-400',
-  FULL: 'bg-red-600 text-white border-red-600',
+  LIKELY: 'bg-green-700 text-white border-green-700',
+  UNCERTAIN: 'bg-amber-400 text-amber-950 border-amber-400',
+  UNLIKELY: 'bg-red-600 text-white border-red-600',
   CLOSED: 'bg-slate-200 text-slate-700 border-slate-300',
 };
 
@@ -122,10 +94,10 @@ export function ParkPulseApp() {
     getServerSimSnapshot,
   );
 
+  const [activeScreen, setActiveScreen] = useState<'driver' | 'demo'>('driver');
   const [pickerModalOpen, setPickerModalOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  // Phones open map-first (compact sheet); desktop shows the list sidebar.
   const [recommendationsCollapsed, setRecommendationsCollapsed] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 740px)').matches,
   );
@@ -138,12 +110,9 @@ export function ParkPulseApp() {
   const [simArrivalZone, setSimArrivalZone] = useState<RankedZone | null>(null);
   const [fullZoneId, setFullZoneId] = useState<string | null>(null);
   const [simStatus, setSimStatus] = useState<string | null>(null);
-  const [simNowMs, setSimNowMs] = useState<number>(0);
-  const [slotDurationSeconds, setSlotDurationSeconds] = useState<number>(3600);
   const [drivingCarPos, setDrivingCarPos] = useState<LatLng | null>(null);
   const [drivingZoneName, setDrivingZoneName] = useState<string>('');
   const [tripRoute, setTripRoute] = useState<DrivingRoute | null>(null);
-  const [expiryNotifiedSessionStart, setExpiryNotifiedSessionStart] = useState<number | null>(null);
 
   const pickerDialogRef = useRef<HTMLDialogElement | null>(null);
   const tripRafRef = useRef<number>(0);
@@ -165,61 +134,22 @@ export function ParkPulseApp() {
     return () => window.removeEventListener('keydown', handleEscape);
   }, [moreOpen]);
 
-  useEffect(() => {
-    if (!hydrated) return;
-    const timer = window.setTimeout(() => {
-      seedInitialLiveFeed(Date.now());
-      setSimNowMs(Date.now());
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [hydrated]);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    const intervalMs = simState.session ? 1000 : 15_000;
-    const init = window.setTimeout(() => setSimNowMs(Date.now()), 0);
-    const id = window.setInterval(() => setSimNowMs(Date.now()), intervalMs);
-    return () => {
-      window.clearTimeout(init);
-      window.clearInterval(id);
-    };
-  }, [hydrated, simState.session]);
-
+  // Step the seeded traffic simulator every 1s real time (scaled by 1x / 10x / 60x)
   useEffect(() => {
     if (!hydrated) return;
     const id = window.setInterval(() => {
-      emitRandomLiveFeedTick(Date.now());
-    }, 4500);
+      stepTrafficSimTick(1);
+    }, 1000);
     return () => window.clearInterval(id);
   }, [hydrated]);
 
+  // Optional Supabase Realtime listener when Supabase env is configured
   useEffect(() => {
-    if (!simState.session || simNowMs === 0) return;
-    if (
-      simNowMs >= simState.session.expiresAtMs &&
-      expiryNotifiedSessionStart !== simState.session.startedAtMs
-    ) {
-      const expiredSession = simState.session;
-      const timer = window.setTimeout(() => {
-        setExpiryNotifiedSessionStart(expiredSession.startedAtMs);
-        writeSimState((prev) => ({ ...prev, workflowStep: 'expired' }));
-        setSimStatus(
-          `Stay timer ended at ${expiredSession.zoneName}! Tap "I am leaving" below.`,
-        );
-        playSlotExpiryChime();
-        if (
-          typeof window !== 'undefined' &&
-          'Notification' in window &&
-          Notification.permission === 'granted'
-        ) {
-          new Notification('ParkPulse: Parking stay timer ended', {
-            body: `Your stay timer at ${expiredSession.zoneName} finished. Tap "I am leaving" to update zone likelihood.`,
-          });
-        }
-      }, 0);
-      return () => window.clearTimeout(timer);
-    }
-  }, [simState.session, simNowMs, expiryNotifiedSessionStart]);
+    if (!hydrated) return;
+    return subscribeOptionalLaneEvents((ev) => {
+      emitDriverAppEvent(ev.laneId, ev.kind);
+    });
+  }, [hydrated]);
 
   useEffect(() => {
     return () => {
@@ -243,12 +173,12 @@ export function ParkPulseApp() {
     saveStoredVehicle(next);
   }, []);
 
-  const activeZones = useMemo(() => getSimVerifiedZones(simState), [simState]);
+  const activeZones = useMemo(() => getSimLanes(), []);
 
   const activeAvailability = useMemo(() => {
-    if (!hydrated || simNowMs === 0) return [];
-    return getSimAvailability(simState, simNowMs);
-  }, [hydrated, simNowMs, simState]);
+    if (!hydrated) return [];
+    return getSimAvailability(simState);
+  }, [hydrated, simState]);
 
   const activeOrigin = simState.staticPosition;
   const activeDestination = mode === 'near_destination' ? destination : null;
@@ -257,15 +187,17 @@ export function ParkPulseApp() {
     if (!vehicle) {
       return { visibleZones: [], recommendations: [] };
     }
+    const simNowDate = new Date(simState.trafficSim.simTimeMs);
     return filterAndRankZones({
       zones: activeZones,
       availability: activeAvailability,
       vehicle,
       origin: activeOrigin,
       destination: activeDestination,
-      limit: 5,
+      now: simNowDate,
+      limit: 8,
     });
-  }, [activeZones, activeAvailability, vehicle, activeOrigin, activeDestination]);
+  }, [activeZones, activeAvailability, vehicle, activeOrigin, activeDestination, simState.trafficSim.simTimeMs]);
 
   const selectedZone = useMemo(
     () => discovery.visibleZones.find((z) => z.zone.id === selectedZoneId) ?? null,
@@ -290,22 +222,21 @@ export function ParkPulseApp() {
   const searchSuggestions = useMemo(() => {
     const q = destinationQuery.trim().toLowerCase();
     if (!q) {
-      return NAGPUR_PRESETS.slice(0, 5).map((preset) => ({
+      return NAGPUR_PRESETS.slice(0, 6).map((preset) => ({
         kind: 'preset' as const,
         id: preset.id,
         label: preset.label,
-        subtitle: 'Nagpur area',
+        subtitle: 'Sitabuldi landmark (SIMULATED)',
         coords: preset.coords,
       }));
     }
     const presetHits = NAGPUR_PRESETS.filter(
-      (item) =>
-        item.label.toLowerCase().includes(q) || item.id.toLowerCase().includes(q),
+      (item) => item.label.toLowerCase().includes(q) || item.id.toLowerCase().includes(q),
     ).map((preset) => ({
       kind: 'preset' as const,
       id: preset.id,
       label: preset.label,
-      subtitle: 'Nagpur area',
+      subtitle: 'Sitabuldi landmark (SIMULATED)',
       coords: preset.coords,
     }));
 
@@ -316,7 +247,7 @@ export function ParkPulseApp() {
         kind: 'zone' as const,
         id: z.id,
         label: z.name,
-        subtitle: z.feeNote || 'Verified parking zone',
+        subtitle: 'Sitabuldi lane (SIMULATED)',
         coords: polygonCenter(z.geometry),
       }));
 
@@ -332,11 +263,9 @@ export function ParkPulseApp() {
     }) => {
       setSearchFocused(false);
       setDestinationQuery(suggestion.label);
-      // Search sets where you are going; your own position stays put (two anchors).
       if (suggestion.kind === 'zone') setSelectedZoneId(suggestion.id);
       setDestination(suggestion.coords);
       setMode('near_destination');
-      // Desktop: show the ranked list. Phones stay map-first so the result is visible.
       if (!window.matchMedia('(max-width: 740px)').matches) setRecommendationsCollapsed(false);
     },
     [],
@@ -354,19 +283,16 @@ export function ParkPulseApp() {
     if (!query) return;
     const first = searchSuggestions[0];
     if (!first) {
-      setSimStatus(`No Nagpur area or zone matches "${destinationQuery.trim()}".`);
+      setSimStatus(`No Sitabuldi area or lane matches "${destinationQuery.trim()}".`);
       return;
     }
     handleSelectSearchSuggestion(first);
   }, [destinationQuery, handleSelectSearchSuggestion, searchSuggestions]);
 
-  const handleSimReport = useCallback(
-    (item: RankedZone, kind: Extract<ObsKind, 'SEEN_PLENTY' | 'SEEN_FEW' | 'SEEN_FULL'>) => {
-      addSimObservation(item.zone.id, item.group, kind, 'DRIVER');
-      setSimStatus(`Updated ${item.zone.name} (${kind.replace('SEEN_', '').toLowerCase()}).`);
-    },
-    [],
-  );
+  const handleSimReport = useCallback((item: RankedZone, kind: AppEventKind) => {
+    emitDriverAppEvent(item.zone.id, kind);
+    setSimStatus(`Emitted ${kind} at ${item.zone.name}.`);
+  }, []);
 
   const startAnimatedTrip = useCallback(
     async (item: RankedZone) => {
@@ -384,10 +310,11 @@ export function ParkPulseApp() {
       try {
         routeCoordinates = await fetchDrivingRoute(startPos, endPos);
       } catch {
-        if (requestId === tripRequestRef.current) {
-          setSimStatus('Could not find a road route. Please try again.');
-        }
-        return;
+        // Fallback straight segment if OSRM is unreachable
+        routeCoordinates = [
+          [startPos.lng, startPos.lat],
+          [endPos.lng, endPos.lat],
+        ];
       }
       if (requestId !== tripRequestRef.current) return;
 
@@ -405,7 +332,7 @@ export function ParkPulseApp() {
       const reduced =
         typeof window !== 'undefined' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const durationMs = reduced ? 100 : 5000;
+      const durationMs = reduced ? 100 : 3500;
       const startTime = performance.now();
 
       const animateStep = (now: number) => {
@@ -438,7 +365,7 @@ export function ParkPulseApp() {
   const handleAutoSimulateTrip = useCallback(() => {
     const target = discovery.recommendations[0];
     if (!target) {
-      setSimStatus('No open parking zones match your selected vehicle here.');
+      setSimStatus('No open parking lanes match your selected vehicle here.');
       return;
     }
     void startAnimatedTrip(target);
@@ -464,101 +391,60 @@ export function ParkPulseApp() {
         return { ok: true };
       }
 
-      addSimObservation(target.zone.id, target.group, choice, 'DRIVER');
+      const kind: AppEventKind = choice === 'PARKED' ? 'PARKED' : 'PASSED_WITHOUT_PARKING';
+      emitDriverAppEvent(target.zone.id, kind);
 
       if (choice === 'PARKED') {
-        const now = Date.now();
-        setExpiryNotifiedSessionStart(null);
         writeSimState((prev) => ({
           ...prev,
           workflowStep: 'parked',
-          session: {
+          parkedAt: {
             zoneId: target.zone.id,
             zoneName: target.zone.name,
             group: target.group,
             center: target.center,
             geometry: target.zone.geometry,
-            durationSeconds: slotDurationSeconds,
-            startedAtMs: now,
-            expiresAtMs: now + slotDurationSeconds * 1000,
+            parkedAtMs: prev.trafficSim.simTimeMs,
           },
         }));
-        setSimNowMs(now);
-        setSimStatus(null);
+        setSimStatus(`Emitted PARKED at ${target.zone.name}.`);
         setFullZoneId(null);
         return { ok: true };
       }
 
       setFullZoneId(target.zone.id);
       writeSimState((prev) => ({ ...prev, workflowStep: 'discover' }));
-      setSimStatus(`Marked ${target.zone.name} full — next best option suggested.`);
+      setSimStatus(`Emitted PASSED_WITHOUT_PARKING at ${target.zone.name} — next best lane suggested.`);
       return { ok: true, markedFullZoneId: target.zone.id };
     },
-    [simArrivalZone, slotDurationSeconds],
+    [simArrivalZone],
   );
 
   const handleSimLeaving = useCallback(async () => {
-    const sess = simState.session;
-    if (!sess) return;
-    addSimObservation(sess.zoneId, sess.group, 'LEFT', 'DRIVER');
+    const parked = simState.parkedAt;
+    if (!parked) return;
+    emitDriverAppEvent(parked.zoneId, 'LEFT');
     writeSimState((prev) => ({
       ...prev,
-      session: null,
+      parkedAt: null,
       workflowStep: 'discover',
     }));
-    setSimStatus(`Left ${sess.zoneName} — zone availability updated in the live Nagpur feed.`);
-  }, [simState.session]);
+    setSimStatus(`Emitted LEFT at ${parked.zoneName} — lane estimate updated.`);
+  }, [simState.parkedAt]);
 
-  const handleExtendSlot = useCallback((extraSeconds: number) => {
-    const now = Date.now();
-    writeSimState((prev) => {
-      if (!prev.session) return prev;
-      const base = Math.max(now, prev.session.expiresAtMs);
-      return {
-        ...prev,
-        workflowStep: 'parked',
-        session: {
-          ...prev.session,
-          durationSeconds: prev.session.durationSeconds + extraSeconds,
-          expiresAtMs: base + extraSeconds * 1000,
-        },
-      };
-    });
-    setExpiryNotifiedSessionStart(null);
-    setSimNowMs(now);
-    setSimStatus(`Extended your stay timer by ${extraSeconds}s.`);
-  }, []);
-
-  const handleExpireNow = useCallback(() => {
-    const now = Date.now();
-    writeSimState((prev) => {
-      if (!prev.session) return prev;
-      return {
-        ...prev,
-        session: {
-          ...prev.session,
-          expiresAtMs: now - 100,
-        },
-      };
-    });
-    setSimNowMs(now);
-  }, []);
-
-  const hasDemoZones = discovery.visibleZones.some((z) => z.zone.isDemo);
-
-  const simParkedRecord: ParkedSpotRecord | null = simState.session
+  const activeParkedSpot: ParkedSpotRecord | null = simState.parkedAt
     ? {
-      zoneId: simState.session.zoneId,
-      zoneName: simState.session.zoneName,
-      group: simState.session.group,
-      geometry: simState.session.geometry,
-      lat: simState.session.center.lat,
-      lng: simState.session.center.lng,
-      parkedAt: simState.session.startedAtMs,
-    }
+        zoneId: simState.parkedAt.zoneId,
+        zoneName: simState.parkedAt.zoneName,
+        group: simState.parkedAt.group,
+        geometry: simState.parkedAt.geometry,
+        lat: simState.parkedAt.center.lat,
+        lng: simState.parkedAt.center.lng,
+        parkedAt: simState.parkedAt.parkedAtMs,
+      }
     : null;
 
-  const activeParkedSpot = simParkedRecord;
+  const simClockLabel = formatSimIstClock(getEffectiveSimTimeMs(simState.trafficSim));
 
   if (!hydrated) {
     return (
@@ -578,16 +464,25 @@ export function ParkPulseApp() {
         <div className="relative z-10 flex w-full max-w-md flex-col items-center">
           <VehiclePicker selected={null} onSelect={handleSelectVehicle} />
           <p className="mt-4 text-center text-xs font-medium text-slate-600">
-            Follow signs on the road. ParkPulse cannot guarantee a space.
+            SIMULATED lane estimates. Follow signs on the road; spaces are never guaranteed.
           </p>
         </div>
       </main>
     );
   }
 
+  if (activeScreen === 'demo') {
+    return (
+      <DemoDashboard
+        simState={simState}
+        onSwitchToDriver={() => setActiveScreen('driver')}
+      />
+    );
+  }
+
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-[#f4f7fb]">
-      {/* Full-screen 3D Map */}
+      {/* Full-screen Map */}
       <main className="h-full w-full">
         <ParkingMap
           visibleZones={discovery.visibleZones}
@@ -605,7 +500,7 @@ export function ParkPulseApp() {
         />
       </main>
 
-      {/* Floating Top Bar + Non-overlapping Map Overlay Controls */}
+      {/* Floating Top Bar */}
       <header className="safe-header pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col gap-2">
         <div className="pulse-header pointer-events-auto relative z-30 mx-auto flex w-full max-w-[1520px] items-center justify-between gap-3 border border-slate-200/90 bg-white/95 px-3 py-2 backdrop-blur-md">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -621,20 +516,18 @@ export function ParkPulseApp() {
                 <h1 className="text-lg leading-none font-extrabold tracking-tight text-slate-950">
                   ParkPulse
                 </h1>
-                {hasDemoZones && (
-                  <span className="pulse-demo-chip inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold">
-                    Demo data
-                  </span>
-                )}
+                <span className="pulse-demo-chip inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-extrabold uppercase tracking-wide">
+                  SIMULATED
+                </span>
               </div>
               <p className="mt-1 hidden text-[11px] font-medium leading-none text-slate-500 sm:block">
-                Nagpur legal parking finder
+                Sitabuldi lane chance · {simClockLabel}
               </p>
             </div>
           </div>
 
-          {/* Desktop Destination / Zone Search Combobox */}
-          <div className="relative hidden min-w-[240px] max-w-[400px] flex-1 md:block">
+          {/* Desktop Destination / Lane Search */}
+          <div className="relative hidden min-w-[220px] max-w-[380px] flex-1 md:block">
             <form
               role="search"
               onSubmit={(event) => {
@@ -655,7 +548,7 @@ export function ParkPulseApp() {
                   setDestinationQuery(event.target.value);
                   setSearchFocused(true);
                 }}
-                placeholder="Search Nagpur area or parking zone…"
+                placeholder="Search Sitabuldi landmark or lane…"
                 className="min-w-0 flex-1 bg-transparent font-medium outline-none placeholder:text-slate-400"
               />
               {(destinationQuery || destination) && (
@@ -691,7 +584,7 @@ export function ParkPulseApp() {
                         <p className="truncate text-xs text-slate-500">{item.subtitle}</p>
                       </div>
                       <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-600">
-                        {item.kind === 'preset' ? 'Area' : 'Zone'}
+                        {item.kind === 'preset' ? 'Area' : 'Lane'}
                       </span>
                     </button>
                   </li>
@@ -701,6 +594,29 @@ export function ParkPulseApp() {
           </div>
 
           <div className="relative flex items-center gap-1.5">
+            <div
+              role="group"
+              aria-label="Screen mode"
+              className="flex rounded-xl border border-slate-200 bg-slate-100/90 p-0.5"
+            >
+              <button
+                type="button"
+                aria-pressed={activeScreen === 'driver'}
+                onClick={() => setActiveScreen('driver')}
+                className="min-h-9 rounded-lg bg-blue-600 px-3 text-xs font-bold text-white shadow-xs"
+              >
+                Driver
+              </button>
+              <button
+                type="button"
+                aria-pressed={false}
+                onClick={() => setActiveScreen('demo')}
+                className="min-h-9 rounded-lg px-3 text-xs font-bold text-slate-700 hover:text-slate-950"
+              >
+                Demo
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => setMoreOpen((open) => !open)}
@@ -719,6 +635,18 @@ export function ParkPulseApp() {
                 role="menu"
                 className="absolute right-0 top-[calc(100%+8px)] z-30 w-52 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl"
               >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setActiveScreen('demo');
+                  }}
+                  className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-100"
+                >
+                  <span>Demo simulator</span>
+                  <span className="text-xs text-blue-600">Accuracy</span>
+                </button>
                 <button
                   type="button"
                   role="menuitem"
@@ -757,7 +685,7 @@ export function ParkPulseApp() {
           </div>
         </div>
 
-        {/* Mobile Search Bar (flows cleanly below header without fixed magic offsets) */}
+        {/* Mobile Search Bar */}
         <div className="pointer-events-auto relative z-20 md:hidden">
           <form
             role="search"
@@ -779,7 +707,7 @@ export function ParkPulseApp() {
                 setDestinationQuery(event.target.value);
                 setSearchFocused(true);
               }}
-              placeholder="Search Nagpur area or zone…"
+              placeholder="Search Sitabuldi landmark or lane…"
               className="min-w-0 flex-1 bg-transparent font-medium outline-none placeholder:text-slate-400"
             />
             {(destinationQuery || destination) && (
@@ -815,7 +743,7 @@ export function ParkPulseApp() {
                       <p className="truncate text-xs text-slate-500">{item.subtitle}</p>
                     </div>
                     <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
-                      {item.kind === 'preset' ? 'Area' : 'Zone'}
+                      {item.kind === 'preset' ? 'Area' : 'Lane'}
                     </span>
                   </button>
                 </li>
@@ -824,10 +752,10 @@ export function ParkPulseApp() {
           )}
         </div>
 
-        {/* Non-overlapping top overlay row: area rail + live status banners on left, 3D/Recentre on right */}
+        {/* Overlay row: area rail + legend on left, 3D/Recentre on right */}
         <div className="pulse-top-overlay-row relative z-10 mx-auto flex w-full max-w-[1520px] items-start justify-between gap-3">
           <div className="pointer-events-auto flex min-w-0 flex-1 flex-col items-start gap-2">
-            <nav aria-label="Nagpur area" className="pulse-area-rail max-w-full">
+            <nav aria-label="Sitabuldi landmarks" className="pulse-area-rail max-w-full">
               {NAGPUR_PRESETS.map((preset) => (
                 <button
                   type="button"
@@ -835,24 +763,22 @@ export function ParkPulseApp() {
                   aria-pressed={simState.presetId === preset.id}
                   onClick={() => handlePresetChange(preset.id)}
                 >
-                  {preset.label.split(' (')[0]}
+                  {preset.label}
                 </button>
               ))}
             </nav>
 
             <div className="pp-map-legend" aria-label="Map legend">
-              <span><i className="pp-legend-strip pp-legend-strip--ok" aria-hidden="true" />Legal parking</span>
-              <span><i className="pp-legend-strip pp-legend-strip--no" aria-hidden="true" />Main road · no parking</span>
+              <span><i className="pp-legend-strip pp-legend-strip--ok" aria-hidden="true" />Likely</span>
+              <span><i className="pp-legend-strip bg-amber-500" aria-hidden="true" />Uncertain</span>
+              <span><i className="pp-legend-strip pp-legend-strip--no" aria-hidden="true" />Unlikely / no park</span>
             </div>
 
             <div className="flex max-w-full flex-col items-start gap-1.5 sm:max-w-lg">
               {simStatus && (
                 <div
-                  role={simState.workflowStep === 'expired' ? 'alert' : 'status'}
-                  className={`animate-banner flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-lg backdrop-blur-md ${simState.workflowStep === 'expired'
-                    ? 'border-rose-300 bg-rose-50/95 text-rose-950'
-                    : 'border-slate-200 bg-white/95 text-slate-900'
-                    }`}
+                  role="status"
+                  className="animate-banner flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white/95 px-3.5 py-2 text-xs font-semibold text-slate-900 shadow-lg backdrop-blur-md"
                 >
                   <span>{simStatus}</span>
                   <button
@@ -912,33 +838,19 @@ export function ParkPulseApp() {
           className={!recommendationsCollapsed && !activeParkedSpot ? 'is-active' : ''}
         >
           <span className="nav-icon" aria-hidden="true">🅿</span>
-          <small>Spots</small>
+          <small>Lanes</small>
         </button>
         <button
           type="button"
-          onClick={() => {
-            if (activeParkedSpot) {
-              setSimStatus(`Parked at ${activeParkedSpot.zoneName}`);
-            } else if (discovery.recommendations[0]) {
-              setSelectedZoneId(discovery.recommendations[0].zone.id);
-            } else {
-              setRecommendationsCollapsed(false);
-            }
-          }}
-          className={activeParkedSpot ? 'is-active' : ''}
+          onClick={() => setActiveScreen('demo')}
+          className="pulse-mobile-live"
         >
-          <span className="nav-icon relative" aria-hidden="true">
-            ▣
-            {activeParkedSpot && (
-              <span className="absolute right-1.5 top-1 h-2 w-2 rounded-full bg-emerald-600" />
-            )}
-          </span>
-          <small>Pass</small>
+          <span className="nav-icon" aria-hidden="true">📊</span>
+          <small>Demo</small>
         </button>
         <button
           type="button"
           onClick={() => setGuideOpen(true)}
-          className="pulse-mobile-live"
         >
           <span className="nav-icon" aria-hidden="true">?</span>
           <small>Guide</small>
@@ -951,15 +863,11 @@ export function ParkPulseApp() {
           {activeParkedSpot ? (
             <ParkedBar
               spot={activeParkedSpot}
-              session={simState.session}
-              nowMs={simNowMs}
-              onExtendSlot={handleExtendSlot}
-              onExpireNow={handleExpireNow}
               onLeaving={handleSimLeaving}
               onDismiss={() =>
                 writeSimState((prev) => ({
                   ...prev,
-                  session: null,
+                  parkedAt: null,
                   workflowStep: 'discover',
                 }))
               }
@@ -972,40 +880,38 @@ export function ParkPulseApp() {
               <div className="flex items-center gap-2">
                 <span className="h-2.5 w-2.5 rounded-full bg-blue-600 text-blue-600 live-pulse-dot" aria-hidden="true" />
                 <p className="text-xs font-extrabold uppercase tracking-wider text-blue-700">
-                  Step 2 of 4 · Navigating in 3D
+                  SIMULATED TRIP · Heading to lane
                 </p>
               </div>
               <p className="mt-1.5 text-lg font-extrabold text-slate-950">
                 Driving to {drivingZoneName}…
               </p>
               <p className="mt-1 text-sm text-slate-600">
-                Your heading-there intent is active so other Nagpur drivers see real demand.
+                Arriving shortly — you will emit PARKED or PASSED_WITHOUT_PARKING as an app user.
               </p>
             </section>
           ) : (
             <section
-              aria-label="Recommended parking zones"
+              aria-label="Recommended parking lanes"
               className="pulse-discovery-panel pulse-scroll p-3.5 backdrop-blur-md"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <h2 className="text-lg font-extrabold tracking-tight text-slate-950">
-                      Find parking
+                      Lane chances
                     </h2>
-                    {discovery.recommendations.length > 0 && (
-                      <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums text-blue-700">
-                        {discovery.recommendations.length}
-                      </span>
-                    )}
+                    <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-blue-700">
+                      SIMULATED
+                    </span>
                   </div>
                   {!recommendationsCollapsed && (
                     <p className="mt-0.5 text-xs text-slate-500">
                       {mode === 'near_destination'
                         ? destination
-                          ? 'Ranked by walk to your destination pin.'
-                          : 'Tap anywhere on the map to drop your pin.'
-                        : 'Park in marked bays. Keep main roads clear.'}
+                          ? 'Best lane near your destination by chance & walk.'
+                          : 'Tap anywhere on the map to drop a destination pin.'
+                        : 'Estimated chance of parking per lane (never guaranteed).'}
                     </p>
                   )}
                 </div>
@@ -1020,10 +926,11 @@ export function ParkPulseApp() {
                       type="button"
                       onClick={() => setMode('near_me')}
                       aria-pressed={mode === 'near_me'}
-                      className={`min-h-9 rounded-lg px-2.5 text-xs font-bold transition ${mode === 'near_me'
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-950'
-                        }`}
+                      className={`min-h-9 rounded-lg px-2.5 text-xs font-bold transition ${
+                        mode === 'near_me'
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-950'
+                      }`}
                     >
                       Near me
                     </button>
@@ -1031,10 +938,11 @@ export function ParkPulseApp() {
                       type="button"
                       onClick={() => setMode('near_destination')}
                       aria-pressed={mode === 'near_destination'}
-                      className={`min-h-9 rounded-lg px-2.5 text-xs font-bold transition ${mode === 'near_destination'
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-950'
-                        }`}
+                      className={`min-h-9 rounded-lg px-2.5 text-xs font-bold transition ${
+                        mode === 'near_destination'
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-950'
+                      }`}
                     >
                       Destination
                     </button>
@@ -1105,7 +1013,7 @@ export function ParkPulseApp() {
                       onClick={handleAutoSimulateTrip}
                       className="pulse-find-button"
                     >
-                      <span>Find best parking</span>
+                      <span>Find best lane</span>
                       <span aria-hidden="true">→</span>
                     </button>
                   )}
@@ -1117,17 +1025,14 @@ export function ParkPulseApp() {
                   {discovery.recommendations.length === 0 ? (
                     <div className="rounded-xl bg-slate-50 p-4 text-center">
                       <p className="text-sm font-bold text-slate-900">
-                        We have no verified parking here yet.
-                      </p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        Try panning the map or choosing another vehicle type.
+                        All Sitabuldi lanes are closed at this simulated hour.
                       </p>
                     </div>
                   ) : (
                     <>
                       <div className="mb-2 flex items-center justify-between">
                         <b className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
-                          Nearby parking
+                          8 Sitabuldi lanes
                         </b>
                         <span className="text-[11px] font-semibold text-slate-500">
                           {activeDestination ? 'Walk to destination' : 'Drive from you'}
@@ -1139,15 +1044,17 @@ export function ParkPulseApp() {
                           const status = zoneStatus(item);
                           const metric = zoneMetric(item, activeDestination !== null);
                           const isSelected = selectedZoneId === item.zone.id;
+                          const avail = item.availability;
                           return (
                             <li key={item.zone.id} className="snap-start">
                               <button
                                 type="button"
                                 onClick={() => setSelectedZoneId(item.zone.id)}
-                                className={`flex min-h-16 w-full flex-col justify-between gap-1.5 rounded-2xl border p-3 text-left transition ${isSelected
-                                  ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-600/15'
-                                  : 'border-slate-200/90 bg-slate-50/70 hover:border-blue-200 hover:bg-white hover:shadow-xs'
-                                  }`}
+                                className={`flex min-h-16 w-full flex-col justify-between gap-1.5 rounded-2xl border p-3 text-left transition ${
+                                  isSelected
+                                    ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-600/15'
+                                    : 'border-slate-200/90 bg-slate-50/70 hover:border-blue-200 hover:bg-white hover:shadow-xs'
+                                }`}
                               >
                                 <div className="flex w-full items-start justify-between gap-2">
                                   <div className="min-w-0 flex-1">
@@ -1180,8 +1087,9 @@ export function ParkPulseApp() {
                                   </span>
 
                                   <span className="text-[11px] font-medium text-slate-500">
-                                    ~{item.spaces} {item.group === 'TWO_WHEELER' ? '2W' : '4W'} ·{' '}
-                                    {formatReportAge(item.availability?.latestReportAgeSeconds ?? null)}
+                                    ~{avail?.estimatedFreeSpaces ?? '?'} free ·{' '}
+                                    {avail?.confidence ?? 'low'} conf ·{' '}
+                                    {formatReportAge(avail?.latestReportAgeSeconds ?? null)}
                                   </span>
                                 </div>
                               </button>
@@ -1193,7 +1101,7 @@ export function ParkPulseApp() {
                   )}
 
                   <p className="mt-2.5 text-center text-[11px] text-slate-400">
-                    Follow signs on the road. ParkPulse cannot guarantee a space.
+                    SIMULATED data · Follow signs on the road. ParkPulse never guarantees a spot.
                   </p>
                 </div>
               )}
@@ -1221,8 +1129,6 @@ export function ParkPulseApp() {
       <ZoneSheet
         item={selectedZone}
         hasDestination={activeDestination !== null}
-        slotDurationSeconds={slotDurationSeconds}
-        onChangeSlotDuration={setSlotDurationSeconds}
         onGo={handleGo}
         onSimulateArrival={startAnimatedTrip}
         onSimReport={handleSimReport}

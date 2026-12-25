@@ -15,18 +15,17 @@ import { encodeGeohash6 } from '@/lib/geo/geohash';
 import { FALLBACK_GLYPH_URL, MAP_STYLE_URL, NAGPUR_CENTER } from '@/lib/map/config';
 import type { DrivingRoute } from '@/lib/map/routing';
 import { zoneMetric, zoneStatus } from '@/lib/zones/presentation';
-import { getMappedSlotsForGroup, type LatLng, type RankedZone } from '@/lib/zones/types';
+import { type LatLng, type RankedZone } from '@/lib/zones/types';
 
 interface ParkingMapProps {
   visibleZones: RankedZone[];
-  /** Ranked best-first; at most 5 are drawn as chips, the first gets the "Best" tag. */
+  /** Ranked best-first; all 8 lanes can render as chips, the first gets the "Best" highlight. */
   topZones: RankedZone[];
   liveFix: LiveFix | null;
   destination: LatLng | null;
   mode: 'near_me' | 'near_destination' | 'move_car';
   selectedZoneId: string | null;
   recenterSignal: number;
-  /** Any change (vehicle, language…) re-fits the camera. */
   fitKey?: string;
   view3D?: boolean;
   tripRoute?: DrivingRoute | null;
@@ -36,17 +35,16 @@ interface ParkingMapProps {
   onCenterCellChange?: (cell: string, center: LatLng) => void;
 }
 
-const MAX_CHIPS = 5;
+const MAX_CHIPS = 8;
 const CHIP_ZOOM = 16;
 
+const LANES_SOURCE = 'parkpulse-lanes-polys';
 const DOTS_SOURCE = 'parkpulse-zone-dots';
-const MAPPED_SLOTS_SOURCE = 'parkpulse-mapped-slots';
 const USER_SOURCE = 'parkpulse-user';
 const ACCURACY_SOURCE = 'parkpulse-accuracy';
 const WALK_SOURCE = 'parkpulse-walk';
 const ROUTE_SOURCE = 'parkpulse-route';
 
-/** Basemap symbol layer kept visible: main road names only. */
 const KEPT_LABEL_LAYER = 'highway-name-major';
 const MAIN_ROAD_CLASSES = ['trunk', 'primary'];
 const NO_PARKING_ROAD_CLASSES = ['trunk', 'primary', 'secondary'];
@@ -54,11 +52,9 @@ const NO_PARKING_ROAD_CLASSES = ['trunk', 'primary', 'secondary'];
 const EMPTY_FC = { type: 'FeatureCollection' as const, features: [] };
 
 const STATUS_COLOR: Record<string, string> = {
-  FREE: '#15803d',
-  LIKELY_FREE: '#86efac',
-  USUALLY: '#94a3b8',
-  TIGHT: '#f59e0b',
-  FULL: '#dc2626',
+  LIKELY: '#15803d',
+  UNCERTAIN: '#f59e0b',
+  UNLIKELY: '#dc2626',
   CLOSED: '#cbd5e1',
 };
 
@@ -87,11 +83,6 @@ function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-/**
- * Keep the camera clear of the floating header and the list panel / bottom sheet,
- * measured from the live layout. Points are chip anchors (bottom tip); the chip and
- * its "Best" tag rise ~60px above and spread ~50px sideways, so pad for that too.
- */
 function cameraPadding(map: MapLibreMap) {
   const { clientWidth: w, clientHeight: h } = map.getContainer();
   const desktop = w >= 741;
@@ -111,7 +102,6 @@ function cameraPadding(map: MapLibreMap) {
         left: 60,
         right: 60,
       };
-  // Never let padding swallow the viewport.
   const maxV = Math.max(0, h - 80);
   if (pad.top + pad.bottom > maxV) {
     const k = maxV / (pad.top + pad.bottom);
@@ -127,7 +117,6 @@ function cameraPadding(map: MapLibreMap) {
   return pad;
 }
 
-/** Muted basemap: hide every symbol layer except main road names. */
 function simplifyBasemap(map: MapLibreMap) {
   for (const layer of map.getStyle().layers ?? []) {
     if (layer.type !== 'symbol') continue;
@@ -156,7 +145,7 @@ function buildChipElement(
   el.type = 'button';
   el.className = [
     'pp-chip',
-    `pp-chip--${status.key.toLowerCase().replace('_', '-')}`,
+    `pp-chip--${status.key.toLowerCase()}`,
     opts.best ? 'pp-chip--best' : '',
     opts.compact ? 'pp-chip--compact' : '',
     opts.selected ? 'is-selected' : '',
@@ -168,10 +157,14 @@ function buildChipElement(
     `${opts.best ? 'Best: ' : ''}${item.zone.name}. ${status.label}. ${metric.long}.`,
   );
   el.setAttribute('aria-pressed', String(opts.selected));
+  const chanceLabel = item.availability ? `${item.availability.chanceOfParking}%` : 'P';
   el.innerHTML = `
     <span class="pp-chip__body">
-      <span class="pp-chip__glyph" aria-hidden="true">P</span>
+      <span class="pp-chip__glyph" aria-hidden="true">${opts.compact ? 'P' : chanceLabel}</span>
     </span>`;
+  if (!opts.compact && item.availability) {
+    el.querySelector('.pp-chip__glyph')?.setAttribute('style', 'font-size: 11px; letter-spacing: -0.02em;');
+  }
   el.addEventListener('click', (event) => {
     event.stopPropagation();
     onSelect(item.zone.id);
@@ -274,7 +267,6 @@ export function ParkingMap({
 
       if (map.getSource('openmaptiles')) {
         try {
-          // Main roads: no parking (red). Drawn under the road-name labels.
           map.addLayer(
             {
               id: 'parkpulse-no-parking-roads',
@@ -322,16 +314,36 @@ export function ParkingMap({
         paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.1 },
       });
 
-      map.addSource(MAPPED_SLOTS_SOURCE, { type: 'geojson', data: EMPTY_FC });
+      map.addSource(LANES_SOURCE, { type: 'geojson', data: EMPTY_FC });
       map.addLayer({
-        id: 'parkpulse-mapped-slots-line',
+        id: 'parkpulse-lanes-fill',
+        type: 'fill',
+        source: LANES_SOURCE,
+        paint: {
+          'fill-color': [
+            'match',
+            ['get', 'status'],
+            ...Object.entries(STATUS_COLOR).flat(),
+            '#94a3b8',
+          ] as unknown as string,
+          'fill-opacity': 0.38,
+        },
+      });
+      map.addLayer({
+        id: 'parkpulse-lanes-outline',
         type: 'line',
-        source: MAPPED_SLOTS_SOURCE,
-        minzoom: 17,
-        paint: { 'line-color': '#15803d', 'line-width': 1 },
+        source: LANES_SOURCE,
+        paint: {
+          'line-color': [
+            'match',
+            ['get', 'status'],
+            ...Object.entries(STATUS_COLOR).flat(),
+            '#475569',
+          ] as unknown as string,
+          'line-width': 2.5,
+        },
       });
 
-      // Driving route — only exists after Go.
       map.addSource(ROUTE_SOURCE, { type: 'geojson', data: EMPTY_FC });
       map.addLayer({
         id: 'parkpulse-route-line',
@@ -341,7 +353,6 @@ export function ParkingMap({
         layout: { 'line-cap': 'round', 'line-join': 'round' },
       });
 
-      // Dotted walk from the selected zone to the destination.
       map.addSource(WALK_SOURCE, { type: 'geojson', data: EMPTY_FC });
       map.addLayer({
         id: 'parkpulse-walk-line',
@@ -355,7 +366,6 @@ export function ParkingMap({
         layout: { 'line-cap': 'round', 'line-join': 'round' },
       });
 
-      // Non-top zones as small dots (become compact chips at zoom >= 16).
       map.addSource(DOTS_SOURCE, { type: 'geojson', data: EMPTY_FC });
       map.addLayer({
         id: 'parkpulse-zone-dots',
@@ -405,7 +415,7 @@ export function ParkingMap({
       setZoomedIn((prev) => (prev === next ? prev : next));
     });
 
-    for (const layer of ['parkpulse-zone-dots']) {
+    for (const layer of ['parkpulse-zone-dots', 'parkpulse-lanes-fill']) {
       map.on('mouseenter', layer, () => {
         map.getCanvas().style.cursor = 'pointer';
       });
@@ -416,7 +426,7 @@ export function ParkingMap({
 
     map.on('click', (e: MapMouseEvent) => {
       const hits = map.queryRenderedFeatures(e.point, {
-        layers: ['parkpulse-zone-dots'],
+        layers: ['parkpulse-zone-dots', 'parkpulse-lanes-fill'],
       });
       const zoneId = hits[0]?.properties?.zoneId;
       if (typeof zoneId === 'string') {
@@ -445,7 +455,6 @@ export function ParkingMap({
     };
   }, []);
 
-  // Subtle pulse on the user halo.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || prefersReducedMotion()) return;
@@ -462,7 +471,6 @@ export function ParkingMap({
     return () => cancelAnimationFrame(raf);
   }, [mapReady]);
 
-  // 2D / 3D
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -470,7 +478,6 @@ export function ParkingMap({
       map.setLayoutProperty('parkpulse-3d-buildings', 'visibility', view3D ? 'visible' : 'none');
     }
     const pitch = view3D ? 52 : 0;
-    // Skip when already there, so we never cancel the initial fit animation.
     if (Math.abs(map.getPitch() - pitch) < 1) return;
     map.easeTo({ pitch, bearing: view3D ? -16 : 0, duration: 650 });
   }, [mapReady, view3D]);
@@ -478,11 +485,20 @@ export function ParkingMap({
   const topIds = topZones.slice(0, MAX_CHIPS).map((z) => z.zone.id);
   const topKey = topIds.join(',');
 
-  // Zone strips + dots for non-top zones.
+  // Lane polygons + dots
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const top = new Set(topKey ? topKey.split(',') : []);
+
+    (map.getSource(LANES_SOURCE) as GeoJSONSource | undefined)?.setData({
+      type: 'FeatureCollection',
+      features: visibleZones.map((item) => ({
+        type: 'Feature' as const,
+        properties: { zoneId: item.zone.id, status: zoneStatus(item).key },
+        geometry: item.zone.geometry,
+      })),
+    });
 
     (map.getSource(DOTS_SOURCE) as GeoJSONSource | undefined)?.setData({
       type: 'FeatureCollection',
@@ -494,20 +510,9 @@ export function ParkingMap({
           geometry: { type: 'Point' as const, coordinates: [item.center.lng, item.center.lat] },
         })),
     });
-
-    (map.getSource(MAPPED_SLOTS_SOURCE) as GeoJSONSource | undefined)?.setData({
-      type: 'FeatureCollection',
-      features: visibleZones.flatMap((item) =>
-        getMappedSlotsForGroup(item.zone, item.group).map((slot) => ({
-          type: 'Feature' as const,
-          properties: { zoneId: slot.zoneId },
-          geometry: slot.geometry,
-        })),
-      ),
-    });
   }, [mapReady, visibleZones, selectedZoneId, topKey]);
 
-  // Chips (HTML markers): top 5 always; every other open zone too once zoomed in.
+  // Chips (HTML markers)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -523,9 +528,7 @@ export function ParkingMap({
 
     const entries = [
       ...extras.map((item) => ({ item, best: false, compact: true })),
-      ...top
-        .map((item, idx) => ({ item, best: idx === 0, compact: false }))
-        .reverse(), // best added last so it sits on top
+      ...top.map((item, idx) => ({ item, best: idx === 0, compact: false })).reverse(),
     ];
 
     for (const { item, best, compact } of entries) {
@@ -543,7 +546,6 @@ export function ParkingMap({
     }
   }, [mapReady, visibleZones, topZones, zoomedIn, selectedZoneId, destination, mode]);
 
-  // User position
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -568,7 +570,6 @@ export function ParkingMap({
     accSrc.setData(buildCirclePolygon(liveFix, Math.min(liveFix.accuracy, 500)));
   }, [mapReady, liveFix]);
 
-  // Driving route (after Go)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -591,7 +592,6 @@ export function ParkingMap({
     );
   }, [mapReady, tripRoute]);
 
-  // Destination flag + dotted walk from the selected zone
   const activeDestination = destination && mode === 'near_destination' ? destination : null;
   const selectedItem = visibleZones.find((z) => z.zone.id === selectedZoneId) ?? null;
 
@@ -633,8 +633,6 @@ export function ParkingMap({
     );
   }, [mapReady, activeDestination?.lat, activeDestination?.lng, selectedItem?.zone.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Fit to user + destination + top 3 on load, when the top 3 change, on vehicle/language
-  // change (fitKey) and on Recentre.
   const top3Key = topIds.slice(0, 3).join(',');
   const fitPointsRef = useRef<LatLng[]>([]);
   useEffect(() => {
@@ -662,7 +660,6 @@ export function ParkingMap({
     map.fitBounds(bounds, { padding: cameraPadding(map), maxZoom: 17, pitch, bearing, duration });
   }, [mapReady, top3Key, fitKey, recenterSignal, activeDestination?.lat, activeDestination?.lng]);
 
-  // Keep a selected zone (e.g. picked from the list) on screen.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !selectedItem) return;
@@ -684,12 +681,12 @@ export function ParkingMap({
     return (
       <div
         role="region"
-        aria-label="Zone list fallback"
+        aria-label="Lane list fallback"
         className="flex h-full w-full flex-col justify-center bg-neutral-100 p-4 text-center"
       >
         <p className="text-base font-semibold text-neutral-900">Map tiles could not load right now.</p>
         <p className="mt-1 text-base text-neutral-700">
-          Use the ranked parking list below to inspect zones in this area.
+          Use the ranked parking lane list below to inspect lanes in Sitabuldi.
         </p>
       </div>
     );
