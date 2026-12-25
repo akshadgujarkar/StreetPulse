@@ -7,9 +7,11 @@ import type { ParkedSpotRecord } from '@/hooks/useArrivalPrompt';
 import type { LiveFix } from '@/hooks/useLocation';
 import {
   fetchDrivingRoute,
-  pointAlongRoute,
+  interpolateBearing,
+  pointAndBearingAlongRoute,
   type DrivingRoute,
   type RouteCoordinate,
+  type RoutePose,
 } from '@/lib/map/routing';
 import { buildGoogleMapsDirectionsUrl, pointInsideZone } from '@/lib/reporting/reports';
 import { NAGPUR_PRESETS } from '@/lib/simulation/nagpurFacilities';
@@ -110,7 +112,7 @@ export function ParkPulseApp() {
   const [simArrivalZone, setSimArrivalZone] = useState<RankedZone | null>(null);
   const [fullZoneId, setFullZoneId] = useState<string | null>(null);
   const [simStatus, setSimStatus] = useState<string | null>(null);
-  const [drivingCarPos, setDrivingCarPos] = useState<LatLng | null>(null);
+  const [drivingCarPose, setDrivingCarPose] = useState<RoutePose | null>(null);
   const [drivingZoneName, setDrivingZoneName] = useState<string>('');
   const [tripRoute, setTripRoute] = useState<DrivingRoute | null>(null);
 
@@ -158,7 +160,7 @@ export function ParkPulseApp() {
   }, []);
 
   const simLiveFix: LiveFix = useMemo(() => {
-    const pos = drivingCarPos ?? simState.staticPosition;
+    const pos = drivingCarPose ?? simState.staticPosition;
     return {
       lat: pos.lat,
       lng: pos.lng,
@@ -166,7 +168,7 @@ export function ParkPulseApp() {
       speed: 0,
       timestamp: 0,
     };
-  }, [drivingCarPos, simState.staticPosition]);
+  }, [drivingCarPose, simState.staticPosition]);
 
   const handleSelectVehicle = useCallback((next: VehicleClass) => {
     setPickerModalOpen(false);
@@ -334,16 +336,23 @@ export function ParkPulseApp() {
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const durationMs = reduced ? 100 : 3500;
       const startTime = performance.now();
+      let currentBearing = pointAndBearingAlongRoute(routeCoordinates, 0).bearing;
 
       const animateStep = (now: number) => {
         const t = Math.min(1, (now - startTime) / durationMs);
         const eased = 1 - (1 - t) ** 3;
-        setDrivingCarPos(pointAlongRoute(routeCoordinates, eased));
+        const nextPose = pointAndBearingAlongRoute(routeCoordinates, eased);
+        currentBearing = interpolateBearing(currentBearing, nextPose.bearing, 0.28);
+        setDrivingCarPose({
+          lat: nextPose.lat,
+          lng: nextPose.lng,
+          bearing: currentBearing,
+        });
 
         if (t < 1) {
           tripRafRef.current = requestAnimationFrame(animateStep);
         } else {
-          setDrivingCarPos(null);
+          setDrivingCarPose(null);
           setTripRoute(null);
           writeSimState((prev) => ({
             ...prev,
@@ -495,6 +504,7 @@ export function ParkPulseApp() {
           recenterSignal={recenterSignal}
           view3D={simState.view3D}
           tripRoute={tripRoute}
+          drivingCar={drivingCarPose}
           onSelectZone={setSelectedZoneId}
           onDropDestination={setDestination}
         />

@@ -575,6 +575,16 @@ dialog[open] {
   filter: drop-shadow(0 2px 2px rgba(15, 23, 42, 0.3));
 }
 
+/* Moving car marker rotated via Turf rhumbBearing */
+.pp-car-marker {
+  pointer-events: none;
+}
+
+.pp-car-marker svg {
+  display: block;
+  filter: drop-shadow(0 4px 8px rgba(15, 23, 42, 0.35));
+}
+
 /* Map legend: what the red and green strips mean */
 .pp-map-legend {
   display: inline-flex;
