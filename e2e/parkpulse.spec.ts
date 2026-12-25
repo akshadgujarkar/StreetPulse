@@ -42,7 +42,10 @@ test.describe('ParkPulse core flows', () => {
     await expect(page.getByText(/Emitted LEFT/).first()).toBeVisible();
 
     // Switch to Demo screen and check side-by-side table, adoption slider, accuracy & triggers
-    await page.getByRole('button', { name: 'Demo', exact: true }).click();
+    await page
+      .getByRole('group', { name: 'Screen mode' })
+      .getByRole('button', { name: 'Demo', exact: true })
+      .click();
     await expect(
       page.getByRole('heading', { name: /Live Estimator vs True Occupancy Demo/ }),
     ).toBeVisible();
