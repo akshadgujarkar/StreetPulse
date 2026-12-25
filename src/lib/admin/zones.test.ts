@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   canVerifyZone,
   validateCapacityInput,
-  validateMappedSlotInput,
   validateZonePolygon,
 } from './zones';
 import type { GeoJsonPolygon } from '@/lib/zones/types';
@@ -20,32 +19,6 @@ const SHORT_POLY: GeoJsonPolygon = {
   ],
 };
 
-const MAPPED_BAY_INSIDE: GeoJsonPolygon = {
-  type: 'Polygon',
-  coordinates: [
-    [
-      [79.0879, 21.14562],
-      [79.08794, 21.14562],
-      [79.08794, 21.14566],
-      [79.0879, 21.14566],
-      [79.0879, 21.14562],
-    ],
-  ],
-};
-
-const MAPPED_BAY_OUTSIDE: GeoJsonPolygon = {
-  type: 'Polygon',
-  coordinates: [
-    [
-      [79.091, 21.14562],
-      [79.09104, 21.14562],
-      [79.09104, 21.14566],
-      [79.091, 21.14566],
-      [79.091, 21.14562],
-    ],
-  ],
-};
-
 const TOO_LONG_POLY: GeoJsonPolygon = {
   type: 'Polygon',
   coordinates: [
@@ -59,7 +32,7 @@ const TOO_LONG_POLY: GeoJsonPolygon = {
   ],
 };
 
-describe('admin zone validation helpers', () => {
+describe('admin lane validation helpers', () => {
   it('accepts valid polygons <= 150 m and rejects longer stretches', () => {
     const ok = validateZonePolygon(SHORT_POLY);
     expect(ok.valid).toBe(true);
@@ -70,7 +43,7 @@ describe('admin zone validation helpers', () => {
     expect(long.reason).toContain('150 m');
   });
 
-  it('requires proof and capacity before verifying non-demo zones', () => {
+  it('requires proof and capacity before verifying non-demo lanes', () => {
     expect(
       canVerifyZone({ sourceRef: null, verifiedAt: null, isDemo: false, capacityCount: 1 }).ok,
     ).toBe(false);
@@ -92,7 +65,7 @@ describe('admin zone validation helpers', () => {
     ).toBe(true);
   });
 
-  it('validates capacity and survey_p bounds', () => {
+  it('validates capacity and usual baseline bounds', () => {
     expect(
       validateCapacityInput({
         group: 'FOUR_WHEELER',
@@ -108,38 +81,6 @@ describe('admin zone validation helpers', () => {
         capacity: 8,
         surveyP: 0.99,
         allowedClasses: ['HATCHBACK'],
-      }).ok,
-    ).toBe(false);
-  });
-
-  it('allows individual slot records only when mapped inside parent zone with survey proof', () => {
-    expect(
-      validateMappedSlotInput({
-        label: 'A-01',
-        geometry: MAPPED_BAY_INSIDE,
-        parentZoneGeometry: SHORT_POLY,
-        mappedSource: 'Site Survey Photo 2026-12',
-        mappedAt: '2026-12-17',
-      }).ok,
-    ).toBe(true);
-
-    expect(
-      validateMappedSlotInput({
-        label: 'A-02',
-        geometry: MAPPED_BAY_OUTSIDE,
-        parentZoneGeometry: SHORT_POLY,
-        mappedSource: 'Site Survey Photo 2026-12',
-        mappedAt: '2026-12-17',
-      }).ok,
-    ).toBe(false);
-
-    expect(
-      validateMappedSlotInput({
-        label: 'A-03',
-        geometry: SHORT_POLY,
-        parentZoneGeometry: SHORT_POLY,
-        mappedSource: 'Site Survey Photo 2026-12',
-        mappedAt: '2026-12-17',
       }).ok,
     ).toBe(false);
   });

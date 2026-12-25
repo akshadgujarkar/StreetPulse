@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { estimate, type Observation } from '@/lib/availability/estimator';
+import { estimateLaneAvailability, type LaneEstimatorEvent } from '@/lib/availability/estimator';
 import { cellWithNeighbours, isValidGeohash6 } from '@/lib/geo/geohash';
 import { checkRateLimit, clientIpFromRequest } from '@/lib/security/rateLimit';
 import {
@@ -8,7 +8,7 @@ import {
   isSimulationForced,
 } from '@/lib/simulation/simEngine';
 import { createServiceClient } from '@/lib/supabase/clients';
-import type { AvailabilityItemDto, VehicleGroup } from '@/lib/zones/types';
+import type { AppEventKind, AvailabilityItemDto, VehicleGroup } from '@/lib/zones/types';
 
 const CACHE_HEADER = 'public, s-maxage=15';
 
@@ -20,7 +20,29 @@ interface AvailabilityInputRow {
   hist_yes: number;
   hist_total: number;
   intents: number;
-  observations: Observation[] | null;
+  observations: Array<{ kind: string; ageSeconds: number }> | null;
+}
+
+function mapLegacyObsToLaneEvents(
+  observations: Array<{ kind: string; ageSeconds: number }>,
+  nowMs: number,
+): LaneEstimatorEvent[] {
+  const mapped: LaneEstimatorEvent[] = [];
+  for (const obs of observations) {
+    let kind: AppEventKind | null = null;
+    if (obs.kind === 'PARKED' || obs.kind === 'SEEN_FEW') kind = 'PARKED';
+    else if (obs.kind === 'LEFT' || obs.kind === 'SEEN_PLENTY') kind = 'LEFT';
+    else if (obs.kind === 'PASSED_WITHOUT_PARKING' || obs.kind === 'COULD_NOT_PARK' || obs.kind === 'SEEN_FULL') {
+      kind = 'PASSED_WITHOUT_PARKING';
+    }
+    if (kind) {
+      mapped.push({
+        kind,
+        timestampMs: nowMs - Math.max(0, obs.ageSeconds) * 1000,
+      });
+    }
+  }
+  return mapped;
 }
 
 export async function GET(request: Request) {
@@ -61,33 +83,39 @@ export async function GET(request: Request) {
     const { data, error } = await supabase.rpc('availability_inputs', { p_cells: cells });
 
     if (!error && Array.isArray(data) && data.length > 0) {
+      const nowMs = Date.now();
       const rows = data as AvailabilityInputRow[];
       const items: AvailabilityItemDto[] = rows.map((row) => {
         const observations = Array.isArray(row.observations) ? row.observations : [];
-        const result = estimate({
-          capacity: row.capacity,
-          surveyP: row.survey_p,
-          histYes: row.hist_yes,
-          histTotal: row.hist_total,
-          intents: row.intents,
-          observations,
-        });
+        const events = mapLegacyObsToLaneEvents(observations, nowMs);
+        const usualOccupancy =
+          row.hist_total > 0
+            ? Math.max(0.05, Math.min(0.95, 1 - row.hist_yes / row.hist_total))
+            : Math.max(0.05, Math.min(0.95, 1 - row.survey_p));
 
-        let latestReportAgeSeconds: number | null = null;
-        for (const obs of observations) {
-          if (latestReportAgeSeconds === null || obs.ageSeconds < latestReportAgeSeconds) {
-            latestReportAgeSeconds = obs.ageSeconds;
-          }
-        }
+        const result = estimateLaneAvailability({
+          capacity: row.capacity,
+          usualOccupancy,
+          events,
+          nowMs,
+          headingThere: row.intents,
+        });
 
         return {
           zoneId: row.zone_id,
           group: row.vehicle_group,
-          p: Number(result.p.toFixed(4)),
+          p: result.p,
+          chanceOfParking: result.chanceOfParking,
+          estimatedFreeSpaces: result.estimatedFreeSpaces,
+          estimatedOccupancy: result.estimatedOccupancy,
+          usualOccupancy: result.usualOccupancy,
           state: result.state,
           confidence: result.confidence,
-          latestReportAgeSeconds,
+          lastUpdatedMs: result.lastUpdatedMs,
+          latestReportAgeSeconds: result.latestReportAgeSeconds,
           headingThere: row.intents,
+          eventCount: result.eventCount,
+          isSimulated: false,
         };
       });
 
@@ -97,7 +125,7 @@ export async function GET(request: Request) {
       );
     }
   } catch {
-    // Fall through to Nagpur Excel simulation availability when Supabase is unconfigured/unavailable
+    // Fall through to simulated availability when Supabase is unconfigured/unavailable
   }
 
   const simZones = getSimulatedZonesInCells(cells);

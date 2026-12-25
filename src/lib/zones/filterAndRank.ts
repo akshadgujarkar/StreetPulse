@@ -1,9 +1,10 @@
-import { CONFIG, expectedCostSeconds, type State } from '@/lib/availability/estimator';
+import { expectedCostSeconds } from '@/lib/availability/estimator';
 import { isZoneOpenAt } from '@/lib/hours';
 import type {
   AvailabilityItemDto,
   GeoJsonPolygon,
   LatLng,
+  ParkingState,
   RankedZone,
   VehicleClass,
   ZoneCapacityDto,
@@ -66,44 +67,41 @@ export function findCapacityForVehicle(
 }
 
 export function usualPatternText(p: number): string {
-  if (p >= CONFIG.freeAt) return 'often free';
-  if (p >= CONFIG.fullBelow) return 'often busy';
-  return 'usually full';
+  if (p >= 0.65) return 'often likely';
+  if (p >= 0.35) return 'often uncertain';
+  return 'usually unlikely';
 }
 
 export function formatReportAge(ageSeconds: number | null): string {
   if (ageSeconds === null) {
-    return 'No recent reports';
+    return 'Usual pattern · no recent events';
   }
   if (ageSeconds < 60) {
-    return 'last report < 1 min ago';
+    return 'Updated < 1 min ago';
   }
   const mins = Math.round(ageSeconds / 60);
-  return `last report ${mins} min ago`;
+  return `Updated ${mins} min ago`;
 }
 
 export function stateLabel(
-  state: State | null,
+  state: ParkingState | null,
   p: number | null,
   isOpen: boolean,
 ): { title: string; subtitle: string } {
   if (!isOpen) {
     return { title: 'Closed now', subtitle: 'Outside permitted hours' };
   }
-  if (!state || state === 'NO_RECENT_DATA') {
-    const usual = p !== null ? usualPatternText(p) : 'often busy';
-    return {
-      title: 'No recent reports',
-      subtitle: `Usual at this hour: ${usual}`,
-    };
+  const pct = p !== null ? Math.round(p * 100) : 50;
+  if (state === 'LIKELY') {
+    return { title: 'Likely', subtitle: `~${pct}% estimated chance` };
   }
-  if (state === 'LIKELY_FREE') {
-    return { title: 'Likely free', subtitle: 'Good chance of finding a spot' };
+  if (state === 'UNCERTAIN') {
+    return { title: 'Uncertain', subtitle: `~${pct}% estimated chance` };
   }
-  if (state === 'MAY_BE_TIGHT') {
-    return { title: 'May be tight', subtitle: 'Limited spaces reported' };
+  if (state === 'UNLIKELY') {
+    return { title: 'Unlikely', subtitle: `~${pct}% estimated chance` };
   }
-  return { title: 'Likely full', subtitle: 'Recent reports say full' };
+  return { title: 'Uncertain', subtitle: `Usual pattern: ${usualPatternText(p ?? 0.5)}` };
 }
 
 export function formatDistance(metres: number): string {
@@ -120,19 +118,16 @@ export interface FilterAndRankParams {
   origin: LatLng;
   destination: LatLng | null;
   now?: Date;
-  /** How many open zones to recommend. Defaults to 3. */
   limit?: number;
 }
 
 export interface DiscoveryResult {
-  /** Zones compatible with the chosen vehicle (open zones + closed zones drawn greyed on map). */
   visibleZones: RankedZone[];
-  /** Up to `limit` best open recommendations, ordered lowest expectedCostSeconds first. */
   recommendations: RankedZone[];
 }
 
 export function filterAndRankZones(params: FilterAndRankParams): DiscoveryResult {
-  const { zones, availability, vehicle, origin, destination, now = new Date(), limit = 3 } = params;
+  const { zones, availability, vehicle, origin, destination, now = new Date(), limit = 8 } = params;
   const availMap = new Map<string, AvailabilityItemDto>();
   for (const item of availability) {
     availMap.set(`${item.zoneId}:${item.group}`, item);
@@ -150,7 +145,10 @@ export function filterAndRankZones(params: FilterAndRankParams): DiscoveryResult
     const p = avail?.p ?? 0.5;
     const driveMetres = haversineMeters(origin, center);
     const walkMetres = destination ? haversineMeters(center, destination) : 0;
-    const costSeconds = expectedCostSeconds(driveMetres, walkMetres, p);
+    // When destination is set, rank by chance and walking distance (with light drive weight)
+    const costSeconds = destination
+      ? expectedCostSeconds(driveMetres * 0.25, walkMetres, p)
+      : expectedCostSeconds(driveMetres, 0, p);
 
     visibleZones.push({
       zone,

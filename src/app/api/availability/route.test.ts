@@ -24,14 +24,15 @@ describe('GET /api/availability', () => {
         {
           zone_id: 'z1',
           vehicle_group: 'FOUR_WHEELER',
-          capacity: 6,
-          survey_p: 0.7,
+          capacity: 12,
+          survey_p: 0.35,
           hist_yes: 0,
           hist_total: 0,
           intents: 1,
           observations: [
-            { kind: 'COULD_NOT_PARK', source: 'DRIVER', reliability: 1, ageSeconds: 120 },
-            { kind: 'COULD_NOT_PARK', source: 'DRIVER', reliability: 1, ageSeconds: 240 },
+            { kind: 'PASSED_WITHOUT_PARKING', ageSeconds: 120 },
+            { kind: 'PASSED_WITHOUT_PARKING', ageSeconds: 180 },
+            { kind: 'PASSED_WITHOUT_PARKING', ageSeconds: 240 },
           ],
         },
         {
@@ -60,11 +61,13 @@ describe('GET /api/availability', () => {
       group: 'FOUR_WHEELER',
       latestReportAgeSeconds: 120,
       headingThere: 1,
+      state: 'UNLIKELY',
     });
     expect(body.items[1]).toMatchObject({
       zoneId: 'z2',
       group: 'TWO_WHEELER',
-      state: 'NO_RECENT_DATA',
+      state: 'LIKELY',
+      confidence: 'low',
       latestReportAgeSeconds: null,
       headingThere: 0,
     });

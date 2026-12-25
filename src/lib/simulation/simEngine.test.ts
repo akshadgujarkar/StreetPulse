@@ -1,55 +1,59 @@
 import { describe, expect, it } from 'vitest';
 import { validateZonePolygon } from '@/lib/admin/zones';
 import { cellWithNeighbours, encodeGeohash6 } from '@/lib/geo/geohash';
-import { hasMappedSlots } from '@/lib/zones/types';
-import { NAGPUR_EXCEL_FACILITIES, NAGPUR_PRESETS } from './nagpurFacilities';
-import { ALL_NAGPUR_ZONES, NAGPUR_EXCEL_LANES, NAGPUR_PROXY_ZONES } from './nagpurLanes';
+import { NAGPUR_PRESETS } from './nagpurFacilities';
+import { SITABULDI_LANES } from './nagpurLanes';
 import { computeSimulatedAvailability, getSimulatedZonesInCells } from './simEngine';
 
-describe('Nagpur Excel static simulation & proxy', () => {
-  it('loads 20 facilities + 5 Dharampeth lanes from Parking_slots.xlsx with polygons <= 150 m', () => {
-    expect(NAGPUR_EXCEL_FACILITIES).toHaveLength(20);
-    expect(NAGPUR_EXCEL_LANES).toHaveLength(5);
-    expect(ALL_NAGPUR_ZONES).toHaveLength(25);
+describe('Sitabuldi 8-lane simulated dataset & availability engine', () => {
+  it('defines exactly 8 lanes in one busy Sitabuldi area with hourly weekday/weekend/event occupancy curves', () => {
+    expect(SITABULDI_LANES).toHaveLength(8);
 
-    for (const f of [...ALL_NAGPUR_ZONES, ...NAGPUR_PROXY_ZONES]) {
-      expect(f.isDemo).toBe(true);
-      expect(f.center.lat).toBeGreaterThan(21.13);
-      expect(f.center.lat).toBeLessThan(21.17);
-      expect(f.center.lng).toBeGreaterThan(79.05);
-      expect(f.center.lng).toBeLessThan(79.1);
-      expect(f.capacity.length).toBeGreaterThan(0);
-      expect(validateZonePolygon(f.geometry).valid).toBe(true);
-      // Individual slot records must NOT be invented for zone-level spreadsheets without mapped bays
-      expect(hasMappedSlots(f)).toBe(false);
+    for (const lane of SITABULDI_LANES) {
+      expect(lane.isDemo).toBe(true);
+      expect(lane.area).toBe('Sitabuldi');
+      expect(lane.laneCapacity).toBeGreaterThan(0);
+      expect(lane.center.lat).toBeGreaterThan(21.14);
+      expect(lane.center.lat).toBeLessThan(21.155);
+      expect(lane.center.lng).toBeGreaterThan(79.075);
+      expect(lane.center.lng).toBeLessThan(79.09);
+      expect(validateZonePolygon(lane.geometry).valid).toBe(true);
+
+      for (const dayType of ['weekday', 'weekend', 'event'] as const) {
+        const curve = lane.usualOccupancy[dayType];
+        expect(curve).toHaveLength(24);
+        for (const v of curve) {
+          expect(v).toBeGreaterThanOrEqual(0);
+          expect(v).toBeLessThanOrEqual(1);
+        }
+      }
     }
   });
 
-  it('finds facilities near Nagpur area presets via geohash cells and supports proxy fallback', () => {
+  it('finds Sitabuldi lanes near area presets via geohash cells', () => {
     for (const preset of NAGPUR_PRESETS) {
       const cells = cellWithNeighbours(encodeGeohash6(preset.coords.lat, preset.coords.lng));
-      const zones = getSimulatedZonesInCells(cells, 'excel');
+      const zones = getSimulatedZonesInCells(cells);
       expect(zones.length).toBeGreaterThan(0);
     }
-    const proxyZones = getSimulatedZonesInCells(
-      cellWithNeighbours(encodeGeohash6(21.1492, 79.0806)),
-      'proxy',
-    );
-    expect(proxyZones.length).toBeGreaterThan(0);
   });
 
-  it('updates availability estimates when simulated observations and intents are added', () => {
-    const zone = ALL_NAGPUR_ZONES[0];
-    const now = 1_700_000_000_000;
-    const base = computeSimulatedAvailability([zone], [], [], now);
-    expect(base[0].state).toBe('NO_RECENT_DATA');
+  it('updates lane chance and state when simulated app events arrive', () => {
+    const lane = SITABULDI_LANES[0];
+    const now = Date.UTC(2026, 11, 25, 9, 0, 0); // 14:30 IST
+    const base = computeSimulatedAvailability([lane], [], [], now, 'weekday');
+    expect(base[0].isSimulated).toBe(true);
+    expect(base[0].chanceOfParking).toBeGreaterThan(0);
 
-    const fullObs = [
-      { zoneId: zone.id, group: 'TWO_WHEELER' as const, kind: 'COULD_NOT_PARK' as const, source: 'DRIVER' as const, createdAtMs: now - 10_000 },
-      { zoneId: zone.id, group: 'TWO_WHEELER' as const, kind: 'COULD_NOT_PARK' as const, source: 'DRIVER' as const, createdAtMs: now - 20_000 },
-      { zoneId: zone.id, group: 'TWO_WHEELER' as const, kind: 'COULD_NOT_PARK' as const, source: 'DRIVER' as const, createdAtMs: now - 30_000 },
+    const fullEvents = [
+      { laneId: lane.id, kind: 'PASSED_WITHOUT_PARKING' as const, timestampMs: now - 10_000 },
+      { laneId: lane.id, kind: 'PASSED_WITHOUT_PARKING' as const, timestampMs: now - 20_000 },
+      { laneId: lane.id, kind: 'PASSED_WITHOUT_PARKING' as const, timestampMs: now - 30_000 },
+      { laneId: lane.id, kind: 'PASSED_WITHOUT_PARKING' as const, timestampMs: now - 40_000 },
     ];
-    const afterFull = computeSimulatedAvailability([zone], fullObs, [], now);
-    expect(afterFull.find((i) => i.group === 'TWO_WHEELER')?.state).toBe('LIKELY_FULL');
+    const afterFull = computeSimulatedAvailability([lane], fullEvents, [], now, 'weekday');
+    expect(afterFull[0].state).toBe('UNLIKELY');
+    expect(afterFull[0].chanceOfParking).toBeLessThan(35);
+    expect(afterFull[0].confidence).toBe('high');
   });
 });

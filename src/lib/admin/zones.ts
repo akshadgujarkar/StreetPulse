@@ -1,5 +1,4 @@
-import { isPointInRing } from '@/lib/reporting/reports';
-import { haversineMeters, polygonCenter } from '@/lib/zones/filterAndRank';
+import { haversineMeters } from '@/lib/zones/filterAndRank';
 import {
   isValidPolygonGeometry,
   type GeoJsonPolygon,
@@ -8,7 +7,6 @@ import {
 } from '@/lib/zones/types';
 
 export const MAX_ZONE_SPAN_M = 150;
-export const MAX_SLOT_SPAN_M = 20;
 
 export function polygonSpanMeters(geometry: GeoJsonPolygon): number {
   const ring = geometry.coordinates[0] ?? [];
@@ -66,44 +64,8 @@ export function validateZonePolygon(geometry: GeoJsonPolygon): {
   return validateClosedPolygonSpan(
     geometry,
     MAX_ZONE_SPAN_M,
-    (span) => `Zone is ${Math.round(span)} m long. Keep each zone 150 m or shorter; split longer stretches.`,
+    (span) => `Lane is ${Math.round(span)} m long. Keep each lane 150 m or shorter.`,
   );
-}
-
-/** Validates an individual slot record strictly against physically mapped stall geometry and parent zone bounds. */
-export function validateMappedSlotInput(input: {
-  label: string;
-  geometry: GeoJsonPolygon;
-  parentZoneGeometry: GeoJsonPolygon;
-  mappedSource: string;
-  mappedAt: string;
-}): { ok: boolean; reason?: string } {
-  if (!input.label.trim()) {
-    return { ok: false, reason: 'Enter a slot label (e.g. Bay 1).' };
-  }
-  if (!input.mappedSource.trim() || !input.mappedAt.trim()) {
-    return {
-      ok: false,
-      reason: 'Individual slot records require mapping survey proof and date.',
-    };
-  }
-  const polyCheck = validateClosedPolygonSpan(
-    input.geometry,
-    MAX_SLOT_SPAN_M,
-    (span) => `Mapped slot polygon is ${Math.round(span)} m long; an individual bay must be 20 m or shorter.`,
-  );
-  if (!polyCheck.valid) {
-    return { ok: false, reason: polyCheck.reason };
-  }
-  const parentRing = input.parentZoneGeometry.coordinates[0] ?? [];
-  const slotCenter = polygonCenter(input.geometry);
-  if (parentRing.length < 4 || !isPointInRing(slotCenter, parentRing)) {
-    return {
-      ok: false,
-      reason: 'Mapped slot polygon must sit inside the parent verified parking zone polygon.',
-    };
-  }
-  return { ok: true };
 }
 
 export function canVerifyZone(input: {
@@ -118,7 +80,7 @@ export function canVerifyZone(input: {
   if (!input.isDemo && (!input.sourceRef?.trim() || !input.verifiedAt?.trim())) {
     return {
       ok: false,
-      reason: 'Real zones require both source proof (notification/photo ref) and verification date.',
+      reason: 'Real lanes require both source proof and verification date.',
     };
   }
   return { ok: true };
@@ -134,7 +96,7 @@ export function validateCapacityInput(input: {
     return { ok: false, reason: 'Capacity must be a positive whole number.' };
   }
   if (!Number.isFinite(input.surveyP) || input.surveyP < 0.05 || input.surveyP > 0.95) {
-    return { ok: false, reason: 'Survey prior (survey_p) must be between 0.05 and 0.95.' };
+    return { ok: false, reason: 'Usual baseline must be between 0.05 and 0.95.' };
   }
   if (input.allowedClasses.length === 0) {
     return { ok: false, reason: 'Select at least one allowed vehicle class.' };

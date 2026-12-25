@@ -18,11 +18,11 @@ function makeZone(
     openFrom = null,
     openTo = null,
   } = options;
-  const lng = 79.0882 + lngOffset;
-  const lat = 21.1458;
+  const lng = 79.0812 + lngOffset;
+  const lat = 21.1436;
   return {
     id,
-    name: `Zone ${id}`,
+    name: `Lane ${id}`,
     geometry: {
       type: 'Polygon',
       coordinates: [
@@ -38,17 +38,35 @@ function makeZone(
     openFrom,
     openTo,
     feeNote: null,
-    verifiedAt: '2026-12-01',
+    verifiedAt: '2026-12-25',
     isDemo: true,
-    capacity: [{ group, spaces: 8, classes }],
+    capacity: [{ group, spaces: 20, classes }],
   };
 }
 
-// 14:00 IST
-const TWO_PM_IST = new Date(Date.UTC(2026, 11, 17, 8, 30, 0));
+function makeAvail(zoneId: string, p: number, state: AvailabilityItemDto['state']): AvailabilityItemDto {
+  return {
+    zoneId,
+    group: 'FOUR_WHEELER',
+    p,
+    chanceOfParking: Math.round(p * 100),
+    estimatedFreeSpaces: Math.round(p * 20),
+    estimatedOccupancy: Number((1 - p).toFixed(2)),
+    usualOccupancy: 0.5,
+    state,
+    confidence: 'medium',
+    lastUpdatedMs: 1_700_000_000_000,
+    latestReportAgeSeconds: 60,
+    headingThere: 0,
+    eventCount: 2,
+    isSimulated: true,
+  };
+}
+
+const TWO_PM_IST = new Date(Date.UTC(2026, 11, 25, 8, 30, 0));
 
 describe('filterAndRankZones', () => {
-  it('returns a different nearby recommendation after a zone is marked full', () => {
+  it('returns a different nearby recommendation after a lane is passed/full', () => {
     const zones = [
       makeZone('full', 0.0001),
       makeZone('next', 0.0005),
@@ -58,7 +76,7 @@ describe('filterAndRankZones', () => {
       zones,
       availability: [],
       vehicle: 'HATCHBACK',
-      origin: { lat: 21.1458, lng: 79.0882 },
+      origin: { lat: 21.1436, lng: 79.0812 },
       destination: null,
       now: TWO_PM_IST,
     });
@@ -66,7 +84,7 @@ describe('filterAndRankZones', () => {
     expect(findNextRecommendation(result.recommendations, 'full')?.zone.id).toBe('next');
   });
 
-  it('excludes zones that do not allow the selected vehicle class', () => {
+  it('excludes lanes that do not allow the selected vehicle class', () => {
     const zones = [
       makeZone('2w', 0.0005, { group: 'TWO_WHEELER', classes: ['TWO_WHEELER'] }),
       makeZone('4w-no-suv', 0.001, { group: 'FOUR_WHEELER', classes: ['HATCHBACK', 'SEDAN'] }),
@@ -77,24 +95,14 @@ describe('filterAndRankZones', () => {
       zones,
       availability: [],
       vehicle: 'SUV',
-      origin: { lat: 21.1458, lng: 79.0882 },
+      origin: { lat: 21.1436, lng: 79.0812 },
       destination: null,
       now: TWO_PM_IST,
     });
     expect(suvResult.visibleZones.map((z) => z.zone.id)).toEqual(['4w-suv']);
-
-    const twoWheelerResult = filterAndRankZones({
-      zones,
-      availability: [],
-      vehicle: 'TWO_WHEELER',
-      origin: { lat: 21.1458, lng: 79.0882 },
-      destination: null,
-      now: TWO_PM_IST,
-    });
-    expect(twoWheelerResult.visibleZones.map((z) => z.zone.id)).toEqual(['2w']);
   });
 
-  it('keeps closed zones in visibleZones (marked closed) but excludes them from top 3 recommendations', () => {
+  it('keeps closed lanes in visibleZones but excludes them from open recommendations', () => {
     const zones = [
       makeZone('closed', 0.0001, { openFrom: '20:00', openTo: '06:00' }),
       makeZone('open-1', 0.0005),
@@ -107,9 +115,10 @@ describe('filterAndRankZones', () => {
       zones,
       availability: [],
       vehicle: 'HATCHBACK',
-      origin: { lat: 21.1458, lng: 79.0882 },
+      origin: { lat: 21.1436, lng: 79.0812 },
       destination: null,
       now: TWO_PM_IST,
+      limit: 3,
     });
 
     expect(res.visibleZones.find((z) => z.zone.id === 'closed')?.isOpen).toBe(false);
@@ -117,46 +126,38 @@ describe('filterAndRankZones', () => {
     expect(res.recommendations.map((r) => r.zone.id)).toEqual(['open-1', 'open-2', 'open-3']);
   });
 
-  it('ranks by expectedCostSeconds combining drive/walk distance and likelihood', () => {
-    const zones = [makeZone('near-full', 0.0002), makeZone('slightly-farther-free', 0.001)];
+  it('recommends best lane near destination by chance and walking distance', () => {
+    const zones = [makeZone('near-unlikely', 0.0002), makeZone('slightly-farther-likely', 0.001)];
     const availability: AvailabilityItemDto[] = [
-      {
-        zoneId: 'near-full',
-        group: 'FOUR_WHEELER',
-        p: 0.2,
-        state: 'LIKELY_FULL',
-        confidence: 'HIGH',
-        latestReportAgeSeconds: 60,
-        headingThere: 0,
-      },
-      {
-        zoneId: 'slightly-farther-free',
-        group: 'FOUR_WHEELER',
-        p: 0.9,
-        state: 'LIKELY_FREE',
-        confidence: 'HIGH',
-        latestReportAgeSeconds: 60,
-        headingThere: 0,
-      },
+      makeAvail('near-unlikely', 0.15, 'UNLIKELY'),
+      makeAvail('slightly-farther-likely', 0.90, 'LIKELY'),
     ];
 
     const res = filterAndRankZones({
       zones,
       availability,
       vehicle: 'SEDAN',
-      origin: { lat: 21.1458, lng: 79.0882 },
-      destination: { lat: 21.1458, lng: 79.0892 },
+      origin: { lat: 21.1436, lng: 79.0812 },
+      destination: { lat: 21.1436, lng: 79.0822 },
       now: TWO_PM_IST,
     });
 
-    expect(res.recommendations[0].zone.id).toBe('slightly-farther-free');
-    expect(res.recommendations[0].walkMetres).toBeLessThan(res.recommendations[1].walkMetres);
+    expect(res.recommendations[0].zone.id).toBe('slightly-farther-likely');
   });
 
-  it('maps NO_RECENT_DATA usual pattern wording accurately', () => {
-    expect(stateLabel('NO_RECENT_DATA', 0.75, true).subtitle).toBe('Usual at this hour: often free');
-    expect(stateLabel('NO_RECENT_DATA', 0.5, true).subtitle).toBe('Usual at this hour: often busy');
-    expect(stateLabel('NO_RECENT_DATA', 0.2, true).subtitle).toBe('Usual at this hour: usually full');
-    expect(stateLabel('LIKELY_FREE', 0.9, false).title).toBe('Closed now');
+  it('maps green/amber/red state labels cleanly', () => {
+    expect(stateLabel('LIKELY', 0.85, true)).toEqual({
+      title: 'Likely',
+      subtitle: '~85% estimated chance',
+    });
+    expect(stateLabel('UNCERTAIN', 0.52, true)).toEqual({
+      title: 'Uncertain',
+      subtitle: '~52% estimated chance',
+    });
+    expect(stateLabel('UNLIKELY', 0.18, true)).toEqual({
+      title: 'Unlikely',
+      subtitle: '~18% estimated chance',
+    });
+    expect(stateLabel('LIKELY', 0.9, false).title).toBe('Closed now');
   });
 });

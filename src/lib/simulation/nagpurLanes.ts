@@ -1,14 +1,10 @@
-import type { LatLng } from '@/lib/zones/types';
-import { NAGPUR_EXCEL_FACILITIES, type SimulatedFacility } from './nagpurFacilities';
+import type { DayType, GeoJsonPolygon, LaneDefinition, LaneUsualOccupancy, LatLng } from '@/lib/zones/types';
 
-function makeCurbStrip(center: LatLng, orientation: 'ns' | 'ew' | 'diag'): {
-  type: 'Polygon';
-  coordinates: number[][][];
-} {
+function makeCurbStrip(center: LatLng, orientation: 'ns' | 'ew'): GeoJsonPolygon {
   const { lat, lng } = center;
   if (orientation === 'ew') {
     const dLat = 0.00009;
-    const dLng = 0.00055; // ~114 m span
+    const dLng = 0.00052; // ~108 m span
     return {
       type: 'Polygon',
       coordinates: [
@@ -22,7 +18,7 @@ function makeCurbStrip(center: LatLng, orientation: 'ns' | 'ew' | 'diag'): {
       ],
     };
   }
-  const dLat = 0.00048; // ~106 m span
+  const dLat = 0.00046; // ~102 m span
   const dLng = 0.00011;
   return {
     type: 'Polygon',
@@ -38,160 +34,170 @@ function makeCurbStrip(center: LatLng, orientation: 'ns' | 'ew' | 'diag'): {
   };
 }
 
+function buildHourlyCurve(
+  base: readonly number[],
+  offset: number,
+  scale = 1,
+): readonly number[] {
+  return base.map((v) => Number(Math.max(0.05, Math.min(0.98, v * scale + offset)).toFixed(2)));
+}
+
+// 24-hour baseline curves for Sitabuldi busy commercial area (00:00 .. 23:00)
+const WEEKDAY_CORE = [
+  0.10, 0.08, 0.07, 0.07, 0.09, 0.14,
+  0.22, 0.38, 0.62, 0.80, 0.84, 0.76,
+  0.66, 0.62, 0.60, 0.64, 0.74, 0.86,
+  0.90, 0.85, 0.70, 0.48, 0.28, 0.16,
+] as const;
+
+const WEEKEND_CORE = [
+  0.12, 0.09, 0.08, 0.07, 0.08, 0.10,
+  0.16, 0.26, 0.38, 0.50, 0.64, 0.74,
+  0.80, 0.82, 0.78, 0.76, 0.82, 0.89,
+  0.93, 0.91, 0.82, 0.62, 0.38, 0.20,
+] as const;
+
+const EVENT_CORE = [
+  0.16, 0.12, 0.10, 0.09, 0.10, 0.16,
+  0.28, 0.48, 0.70, 0.84, 0.90, 0.92,
+  0.90, 0.88, 0.88, 0.90, 0.93, 0.95,
+  0.96, 0.94, 0.88, 0.72, 0.48, 0.26,
+] as const;
+
+function makeProfile(weekdayDelta: number, weekendDelta: number, eventDelta: number): LaneUsualOccupancy {
+  return {
+    weekday: buildHourlyCurve(WEEKDAY_CORE, weekdayDelta),
+    weekend: buildHourlyCurve(WEEKEND_CORE, weekendDelta),
+    event: buildHourlyCurve(EVENT_CORE, eventDelta),
+  };
+}
+
+function makeLane(input: {
+  id: string;
+  name: string;
+  address: string;
+  center: LatLng;
+  orientation: 'ns' | 'ew';
+  capacity: number;
+  profile: LaneUsualOccupancy;
+  notes: string;
+}): LaneDefinition {
+  return {
+    id: input.id,
+    name: input.name,
+    area: 'Sitabuldi',
+    address: input.address,
+    facilityType: 'On-street lane (SIMULATED)',
+    center: input.center,
+    geometry: makeCurbStrip(input.center, input.orientation),
+    openFrom: '07:00',
+    openTo: '23:00',
+    feeNote: 'SIMULATED · Check street signboard',
+    verifiedAt: '2026-12-25',
+    isDemo: true,
+    laneCapacity: input.capacity,
+    usualOccupancy: input.profile,
+    notes: input.notes,
+    capacity: [
+      { group: 'TWO_WHEELER', spaces: input.capacity, classes: ['TWO_WHEELER'] },
+      { group: 'FOUR_WHEELER', spaces: input.capacity, classes: ['HATCHBACK', 'SEDAN', 'SUV'] },
+    ],
+  };
+}
+
 /**
- * 5 Dharampeth roadside parking stretches from Parking_slots.xlsx (Parking_Lanes_Additional).
- * Kept <= 150 m per segment and marked isDemo: true until on-site verification.
+ * 8 simulated parking lanes in one busy Nagpur commercial area (Sitabuldi).
+ * Each lane has id, name, coordinates, capacity, and hourly usual occupancy [0..1]
+ * for weekday, weekend, and event day.
  */
-export const NAGPUR_EXCEL_LANES: ReadonlyArray<SimulatedFacility> = [
-  {
-    id: 'c244826b-e22e-4e86-90ab-df1be9272697',
-    name: 'Shankar Nagar Sq – Laxmi Bhuvan Chowk (Roadside)',
-    area: 'Dharampeth / Shankar Nagar',
-    address: 'Shankar Nagar Square to Laxmi Bhuvan Chowk, Nagpur',
-    facilityType: 'On-street lane (both sides)',
-    center: { lat: 21.13735, lng: 79.06055 },
-    geometry: makeCurbStrip({ lat: 21.13735, lng: 79.06055 }, 'ns'),
-    openFrom: '08:00',
-    openTo: '22:00',
-    feeNote: 'Demo simulation: Check street signboard',
-    verifiedAt: '2024-10-08',
-    isDemo: true,
-    verificationStatus: 'Needs revalidation',
-    sourceNote: 'Nagpur Traffic Police arrangement reported October 2024',
-    capacityEstimated: 'YES',
-    notes: 'Published 2024 on-street arrangement: parallel two-wheeler parking on both sides.',
-    capacity: [{ group: 'TWO_WHEELER', spaces: 40, classes: ['TWO_WHEELER'] }],
-  },
-  {
-    id: 'acdc81a9-e78a-4437-a53c-af74e0fceff9',
-    name: 'Law College Sq – Coffee House Sq (Roadside)',
-    area: 'Dharampeth',
-    address: 'West High Court Road, Dharampeth, Nagpur',
-    facilityType: 'On-street lane (both sides)',
-    center: { lat: 21.1449, lng: 79.05925 },
-    geometry: makeCurbStrip({ lat: 21.1449, lng: 79.05925 }, 'ns'),
-    openFrom: '08:00',
-    openTo: '22:00',
-    feeNote: 'Demo simulation: Check street signboard',
-    verifiedAt: '2019-03-08',
-    isDemo: true,
-    verificationStatus: 'Needs revalidation',
-    sourceNote: 'Traffic police arrangement reported March 2019',
-    capacityEstimated: 'YES',
-    notes: 'Historical plan allowed two-wheelers on both sides. Verify current signage.',
-    capacity: [{ group: 'TWO_WHEELER', spaces: 35, classes: ['TWO_WHEELER'] }],
-  },
-  {
-    id: '6293f173-c790-4b67-8cc4-a8d86658df33',
-    name: 'Coffee House Sq – Laxmi Bhavan Sq (2W side)',
-    area: 'Dharampeth',
-    address: 'West High Court Road, Dharampeth, Nagpur',
-    facilityType: 'On-street lane (one side)',
-    center: { lat: 21.14085, lng: 79.05855 },
-    geometry: makeCurbStrip({ lat: 21.14085, lng: 79.05855 }, 'ns'),
-    openFrom: '08:00',
-    openTo: '22:00',
-    feeNote: 'Demo simulation: Check street signboard',
-    verifiedAt: '2019-03-08',
-    isDemo: true,
-    verificationStatus: 'Needs revalidation',
-    sourceNote: 'Traffic police arrangement reported March 2019',
-    capacityEstimated: 'YES',
-    notes: '2019 arrangement: one side reserved for two-wheelers.',
-    capacity: [{ group: 'TWO_WHEELER', spaces: 28, classes: ['TWO_WHEELER'] }],
-  },
-  {
-    id: 'ba899d74-d722-484e-8b13-32f6271844a6',
-    name: 'Coffee House Sq – Laxmi Bhavan Sq (4W side)',
-    area: 'Dharampeth',
-    address: 'West High Court Road, Dharampeth, Nagpur',
-    facilityType: 'On-street lane (one side)',
-    center: { lat: 21.14085, lng: 79.05895 },
-    geometry: makeCurbStrip({ lat: 21.14085, lng: 79.05895 }, 'ns'),
-    openFrom: '08:00',
-    openTo: '22:00',
-    feeNote: 'Demo simulation: Check street signboard',
-    verifiedAt: '2019-03-08',
-    isDemo: true,
-    verificationStatus: 'Needs revalidation',
-    sourceNote: 'Traffic police arrangement reported March 2019',
-    capacityEstimated: 'YES',
-    notes: '2019 arrangement: opposite side reserved for four-wheelers.',
-    capacity: [{ group: 'FOUR_WHEELER', spaces: 12, classes: ['HATCHBACK', 'SEDAN', 'SUV'] }],
-  },
-  {
-    id: '159306cf-6706-4f3c-8edb-09dbd85a3350',
-    name: 'Laxmi Bhavan Sq – Ram Nagar Sq (Single side)',
-    area: 'Dharampeth',
-    address: 'Connecting road, Laxmi Bhavan to Ram Nagar, Nagpur',
-    facilityType: 'On-street lane (single side)',
-    center: { lat: 21.1394, lng: 79.0575 },
-    geometry: makeCurbStrip({ lat: 21.1394, lng: 79.0575 }, 'ew'),
-    openFrom: '08:00',
-    openTo: '22:00',
-    feeNote: 'Demo simulation: Check street signboard',
-    verifiedAt: '2019-03-08',
-    isDemo: true,
-    verificationStatus: 'Needs revalidation',
-    sourceNote: 'Traffic police arrangement reported March 2019',
-    capacityEstimated: 'YES',
-    notes: '2019 arrangement allowed single-lane parking; no corner parking.',
-    capacity: [
-      { group: 'TWO_WHEELER', spaces: 20, classes: ['TWO_WHEELER'] },
-      { group: 'FOUR_WHEELER', spaces: 8, classes: ['HATCHBACK', 'SEDAN'] },
-    ],
-  },
+export const SITABULDI_LANES: ReadonlyArray<LaneDefinition> = [
+  makeLane({
+    id: '11111111-1111-4111-8111-000000000101',
+    name: 'Variety Square – Abhyankar Rd Lane',
+    address: 'Variety Square to Abhyankar Road, Sitabuldi, Nagpur',
+    center: { lat: 21.1436, lng: 79.0812 },
+    orientation: 'ew',
+    capacity: 20,
+    profile: makeProfile(0.04, 0.05, 0.03),
+    notes: 'High-turnover retail curb near Variety Square junction (SIMULATED).',
+  }),
+  makeLane({
+    id: '11111111-1111-4111-8111-000000000102',
+    name: 'Temple Bazar Rd – Sitabuldi Market',
+    address: 'Temple Bazar Road, Sitabuldi Market, Nagpur',
+    center: { lat: 21.1449, lng: 79.0817 },
+    orientation: 'ns',
+    capacity: 24,
+    profile: makeProfile(0.06, 0.07, 0.04),
+    notes: 'Busy market frontage lane with strong midday and evening demand (SIMULATED).',
+  }),
+  makeLane({
+    id: '11111111-1111-4111-8111-000000000103',
+    name: 'Sitabuldi Main Rd – Fortune Bay',
+    address: 'Sitabuldi Main Road near Fortune Mall, Nagpur',
+    center: { lat: 21.1419, lng: 79.0823 },
+    orientation: 'ns',
+    capacity: 28,
+    profile: makeProfile(0.00, 0.04, 0.02),
+    notes: 'Larger capacity commercial bay off Main Road (SIMULATED).',
+  }),
+  makeLane({
+    id: '11111111-1111-4111-8111-000000000104',
+    name: 'Maharajbagh Rd – YMCA Curb',
+    address: 'Maharajbagh Road near YMCA, Sitabuldi, Nagpur',
+    center: { lat: 21.1441, lng: 79.0797 },
+    orientation: 'ns',
+    capacity: 18,
+    profile: makeProfile(-0.08, -0.06, -0.04),
+    notes: 'Slightly quieter west-edge curb lane often usable as overflow (SIMULATED).',
+  }),
+  makeLane({
+    id: '11111111-1111-4111-8111-000000000105',
+    name: 'Zero Mile – Freedom Park Curb',
+    address: 'Zero Mile Square, Sitabuldi North, Nagpur',
+    center: { lat: 21.1476, lng: 79.0816 },
+    orientation: 'ew',
+    capacity: 22,
+    profile: makeProfile(-0.04, -0.02, 0.04),
+    notes: 'North Sitabuldi metro-adjacent curb; surges sharply on event days (SIMULATED).',
+  }),
+  makeLane({
+    id: '11111111-1111-4111-8111-000000000106',
+    name: 'Tekdi Rd – Ganesh Mandir Lane',
+    address: 'Tekdi Road near Ganesh Mandir, Sitabuldi, Nagpur',
+    center: { lat: 21.1494, lng: 79.0869 },
+    orientation: 'ew',
+    capacity: 16,
+    profile: makeProfile(0.02, 0.06, 0.05),
+    notes: 'Narrower lane with heavy temple and commuter peaks (SIMULATED).',
+  }),
+  makeLane({
+    id: '11111111-1111-4111-8111-000000000107',
+    name: 'Station Rd – West Approach Lane',
+    address: 'Railway Station Road West, Sitabuldi, Nagpur',
+    center: { lat: 21.1516, lng: 79.0874 },
+    orientation: 'ns',
+    capacity: 30,
+    profile: makeProfile(0.03, 0.01, 0.03),
+    notes: 'High-capacity commuter lane near station entrance (SIMULATED).',
+  }),
+  makeLane({
+    id: '11111111-1111-4111-8111-000000000108',
+    name: 'Jhansi Rani Sq – Munje Marg Lane',
+    address: 'Munje Marg near Jhansi Rani Square, Sitabuldi, Nagpur',
+    center: { lat: 21.1434, lng: 79.0852 },
+    orientation: 'ew',
+    capacity: 20,
+    profile: makeProfile(-0.05, -0.03, 0.00),
+    notes: 'East-side Sitabuldi pocket with moderate turnover (SIMULATED).',
+  }),
 ];
 
-/** Static Nagpur proxy areas used if the Excel source is absent or toggled to Proxy mode. */
-export const NAGPUR_PROXY_ZONES: ReadonlyArray<SimulatedFacility> = [
-  {
-    id: 'proxy-zero-mile-01',
-    name: 'Proxy Hub: Zero Mile Freedom Park Curb',
-    area: 'Sitabuldi (Proxy)',
-    address: 'Zero Mile Chowk, Nagpur',
-    facilityType: 'Static proxy bay',
-    center: { lat: 21.1492, lng: 79.0806 },
-    geometry: makeCurbStrip({ lat: 21.1492, lng: 79.0806 }, 'ew'),
-    openFrom: null,
-    openTo: null,
-    feeNote: 'Proxy simulation: Demo zone',
-    verifiedAt: '2026-12-17',
-    isDemo: true,
-    verificationStatus: 'Static proxy simulation',
-    sourceNote: 'Built-in Nagpur proxy area',
-    capacityEstimated: 'YES',
-    notes: 'Static proxy parking area generated when spreadsheet feed is offline.',
-    capacity: [
-      { group: 'TWO_WHEELER', spaces: 30, classes: ['TWO_WHEELER'] },
-      { group: 'FOUR_WHEELER', spaces: 14, classes: ['HATCHBACK', 'SEDAN', 'SUV'] },
-    ],
-  },
-  {
-    id: 'proxy-ramdaspeth-02',
-    name: 'Proxy Hub: Central Bazaar Road Strip',
-    area: 'Ramdaspeth (Proxy)',
-    address: 'Central Bazaar Road, Ramdaspeth, Nagpur',
-    facilityType: 'Static proxy bay',
-    center: { lat: 21.1355, lng: 79.0762 },
-    geometry: makeCurbStrip({ lat: 21.1355, lng: 79.0762 }, 'ew'),
-    openFrom: null,
-    openTo: null,
-    feeNote: 'Proxy simulation: Demo zone',
-    verifiedAt: '2026-12-17',
-    isDemo: true,
-    verificationStatus: 'Static proxy simulation',
-    sourceNote: 'Built-in Nagpur proxy area',
-    capacityEstimated: 'YES',
-    notes: 'Static proxy parking area generated when spreadsheet feed is offline.',
-    capacity: [
-      { group: 'TWO_WHEELER', spaces: 25, classes: ['TWO_WHEELER'] },
-      { group: 'FOUR_WHEELER', spaces: 10, classes: ['HATCHBACK', 'SEDAN', 'SUV'] },
-    ],
-  },
-];
-
-export const ALL_NAGPUR_ZONES: ReadonlyArray<SimulatedFacility> = [
-  ...NAGPUR_EXCEL_FACILITIES,
-  ...NAGPUR_EXCEL_LANES,
-];
+export function getLaneUsualOccupancy(
+  lane: LaneDefinition,
+  dayType: DayType,
+  hour: number,
+): number {
+  const clampedHour = ((Math.floor(hour) % 24) + 24) % 24;
+  return lane.usualOccupancy[dayType][clampedHour] ?? 0.5;
+}

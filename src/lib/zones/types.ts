@@ -1,21 +1,19 @@
-import type { State } from '@/lib/availability/estimator';
-
 export type VehicleClass = 'TWO_WHEELER' | 'HATCHBACK' | 'SEDAN' | 'SUV';
 export type VehicleGroup = 'TWO_WHEELER' | 'FOUR_WHEELER';
+export type DayType = 'weekday' | 'weekend' | 'event';
+export type AppEventKind = 'PARKED' | 'LEFT' | 'PASSED_WITHOUT_PARKING';
+export type ParkingState = 'LIKELY' | 'UNCERTAIN' | 'UNLIKELY';
+export type ConfidenceLevel = 'low' | 'medium' | 'high';
 
 export interface GeoJsonPolygon {
   type: 'Polygon';
   coordinates: number[][][];
 }
 
-export interface MappedSlotRecord {
-  id: string;
-  zoneId: string;
-  label: string;
-  vehicleGroup: VehicleGroup;
-  geometry: GeoJsonPolygon;
-  mappedSource: string;
-  mappedAt: string;
+export interface LaneUsualOccupancy {
+  weekday: readonly number[]; // 24 hourly occupancy ratios [0..1]
+  weekend: readonly number[]; // 24 hourly occupancy ratios [0..1]
+  event: readonly number[];   // 24 hourly occupancy ratios [0..1]
 }
 
 export interface ZoneCapacityDto {
@@ -34,18 +32,33 @@ export interface ZoneDto {
   verifiedAt: string | null;
   isDemo: boolean;
   capacity: ZoneCapacityDto[];
-  /** Individual slot records exist only when spaces are physically mapped inside the zone polygon. */
-  mappedSlots?: MappedSlotRecord[];
+}
+
+export interface LaneDefinition extends ZoneDto {
+  area: string;
+  address: string;
+  facilityType: string;
+  center: LatLng;
+  laneCapacity: number;
+  usualOccupancy: LaneUsualOccupancy;
+  notes: string;
 }
 
 export interface AvailabilityItemDto {
   zoneId: string;
   group: VehicleGroup;
   p: number;
-  state: State;
-  confidence: 'LOW' | 'MEDIUM' | 'HIGH';
+  chanceOfParking: number;
+  estimatedFreeSpaces: number;
+  estimatedOccupancy: number;
+  usualOccupancy: number;
+  state: ParkingState;
+  confidence: ConfidenceLevel;
+  lastUpdatedMs: number | null;
   latestReportAgeSeconds: number | null;
   headingThere: number;
+  eventCount: number;
+  isSimulated: boolean;
 }
 
 export interface AvailabilityResponseDto {
@@ -95,23 +108,4 @@ export function isValidPolygonGeometry(geometry: GeoJsonPolygon | null | undefin
   const first = ring[0];
   const last = ring[ring.length - 1];
   return first[0] === last[0] && first[1] === last[1];
-}
-
-export function getMappedSlotsForGroup(
-  zone: Pick<ZoneDto, 'mappedSlots'>,
-  group?: VehicleGroup,
-): MappedSlotRecord[] {
-  if (!Array.isArray(zone.mappedSlots) || zone.mappedSlots.length === 0) {
-    return [];
-  }
-  return zone.mappedSlots.filter(
-    (slot) => isValidPolygonGeometry(slot.geometry) && (!group || slot.vehicleGroup === group),
-  );
-}
-
-export function hasMappedSlots(
-  zone: Pick<ZoneDto, 'mappedSlots'>,
-  group?: VehicleGroup,
-): boolean {
-  return getMappedSlotsForGroup(zone, group).length > 0;
 }

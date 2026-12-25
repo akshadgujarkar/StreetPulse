@@ -1,17 +1,11 @@
-import { estimate, type Kind, type Observation } from './estimator';
+import { estimateLaneAvailability } from './estimator';
+import type { AppEventKind } from '@/lib/zones/types';
 
 export interface ReplayEvent {
   zoneId: string;
-  group: 'TWO_WHEELER' | 'FOUR_WHEELER';
   capacity: number;
-  surveyP: number;
-  histYes: number;
-  histTotal: number;
-  intents: number;
-  actorHash?: string;
-  kind: Kind;
-  source: 'DRIVER' | 'ATTENDANT';
-  reliability: number;
+  usualOccupancy: number;
+  kind: AppEventKind;
   createdAtMs: number;
 }
 
@@ -44,37 +38,24 @@ export function replayCalibration(events: ReplayEvent[]): CalibrationSummary {
 
   for (let i = 0; i < sorted.length; i++) {
     const target = sorted[i];
-    if (target.kind !== 'PARKED' && target.kind !== 'COULD_NOT_PARK') {
+    if (target.kind !== 'PARKED' && target.kind !== 'PASSED_WITHOUT_PARKING') {
       continue;
     }
 
-    // Use only earlier observations in the last 90 min for the same zone + group,
-    // keeping each actor's latest report when actorHash is provided.
-    const perActor = new Map<string, Observation>();
+    const priorEvents = [];
     for (let j = i - 1; j >= 0; j--) {
       const prior = sorted[j];
       const ageMs = target.createdAtMs - prior.createdAtMs;
       if (ageMs > NINETY_MIN_MS) break;
-      if (prior.zoneId !== target.zoneId || prior.group !== target.group) continue;
-
-      const key = prior.actorHash ?? `event-${j}`;
-      if (!perActor.has(key)) {
-        perActor.set(key, {
-          kind: prior.kind,
-          source: prior.source,
-          reliability: prior.reliability,
-          ageSeconds: Math.max(0, Math.round(ageMs / 1000)),
-        });
-      }
+      if (prior.zoneId !== target.zoneId) continue;
+      priorEvents.push({ kind: prior.kind, timestampMs: prior.createdAtMs });
     }
 
-    const est = estimate({
+    const est = estimateLaneAvailability({
       capacity: target.capacity,
-      surveyP: target.surveyP,
-      histYes: target.histYes,
-      histTotal: target.histTotal,
-      intents: target.intents,
-      observations: [...perActor.values()],
+      usualOccupancy: target.usualOccupancy,
+      events: priorEvents,
+      nowMs: target.createdAtMs,
     });
 
     const outcome = target.kind === 'PARKED' ? 1 : 0;
