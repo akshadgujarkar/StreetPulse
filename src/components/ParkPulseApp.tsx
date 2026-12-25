@@ -18,7 +18,7 @@ import {
   checkDestinationParkingAvailability,
   type LowWalkDestinationPlace,
 } from '@/lib/places/lowWalkPlaces';
-import { NAGPUR_PRESETS } from '@/lib/simulation/nagpurFacilities';
+import { NAGPUR_PRESETS, type NagpurLandmark } from '@/lib/simulation/nagpurFacilities';
 import {
   emitDriverAppEvent,
   getLowWalkSimAvailability,
@@ -488,6 +488,15 @@ export function ParkPulseApp() {
     void startAnimatedTrip(target);
   }, [elderlyMode, lowWalkPlan, effectiveDiscovery.recommendations, startAnimatedTrip]);
 
+  const handleSelectLandmark = useCallback((landmark: NagpurLandmark) => {
+    setDestination(landmark.coords);
+    setDestinationQuery(landmark.label);
+    setMode('near_destination');
+    setSelectedZoneId(null);
+    setRecommendationsCollapsed(false);
+    setSimStatus(`Showing parking near ${landmark.label}.`);
+  }, []);
+
   const handleGo = useCallback(async (item: RankedZone) => {
     setSimIntent(item.zone.id, item.group);
     const navTarget = pointInsideZone(item.zone.geometry);
@@ -619,6 +628,7 @@ export function ParkPulseApp() {
           elderlyMode={elderlyMode}
           dropOffFallback={dropOffFallback}
           onSelectZone={setSelectedZoneId}
+          onSelectLandmark={handleSelectLandmark}
           onDropDestination={setDestination}
         />
       </main>

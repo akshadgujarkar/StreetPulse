@@ -567,6 +567,37 @@ dialog[open] {
   filter: drop-shadow(0 3px 6px rgba(37, 99, 235, 0.35));
 }
 
+/* Famous area / landmark pins on the map */
+.pp-landmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.55);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  padding: 3px 8px;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.22);
+  transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.pp-landmark:hover {
+  transform: translateY(-1px);
+  border-color: #2563eb;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.pp-landmark__icon {
+  font-size: 11px;
+  line-height: 1;
+}
+
 .pp-chip--best .pp-chip__body {
   transform: scale(1.3);
 }

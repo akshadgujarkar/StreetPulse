@@ -14,6 +14,11 @@ import type { LiveFix } from '@/hooks/useLocation';
 import { encodeGeohash6 } from '@/lib/geo/geohash';
 import { FALLBACK_GLYPH_URL, MAP_STYLE_URL, NAGPUR_CENTER } from '@/lib/map/config';
 import type { DrivingRoute, RoutePose } from '@/lib/map/routing';
+import {
+  NAGPUR_LANDMARKS,
+  type LandmarkCategory,
+  type NagpurLandmark,
+} from '@/lib/simulation/nagpurFacilities';
 import { zoneMetric, zoneStatus } from '@/lib/zones/presentation';
 import { type LatLng, type RankedZone } from '@/lib/zones/types';
 
@@ -35,7 +40,9 @@ interface ParkingMapProps {
     dropOffPoint: [number, number];
     targetLaneCenter: LatLng;
   } | null;
+  landmarks?: ReadonlyArray<NagpurLandmark>;
   onSelectZone: (zoneId: string) => void;
+  onSelectLandmark?: (landmark: NagpurLandmark) => void;
   onDropDestination: (coords: LatLng) => void;
   onMoveCar?: (coords: LatLng) => void;
   onCenterCellChange?: (cell: string, center: LatLng) => void;
@@ -181,6 +188,41 @@ function buildChipElement(
   return el;
 }
 
+const LANDMARK_ICON: Record<LandmarkCategory, string> = {
+  monument: '🏛',
+  temple: '🛕',
+  transit: '🚆',
+  mall: '🛍',
+  area: '📍',
+  park: '🌳',
+};
+
+function buildLandmarkElement(
+  landmark: NagpurLandmark,
+  onSelect?: (landmark: NagpurLandmark) => void,
+): HTMLButtonElement {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = `pp-landmark pp-landmark--${landmark.category}`;
+  el.setAttribute('aria-label', `Landmark: ${landmark.label}. Click to find nearby parking.`);
+
+  const icon = document.createElement('span');
+  icon.className = 'pp-landmark__icon';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.textContent = LANDMARK_ICON[landmark.category];
+
+  const text = document.createElement('span');
+  text.className = 'pp-landmark__label';
+  text.textContent = landmark.label;
+
+  el.append(icon, text);
+  el.addEventListener('click', (event) => {
+    event.stopPropagation();
+    onSelect?.(landmark);
+  });
+  return el;
+}
+
 function buildDestinationElement(): HTMLDivElement {
   const el = document.createElement('div');
   el.className = 'pp-dest';
@@ -236,7 +278,9 @@ export function ParkingMap({
   drivingCar = null,
   elderlyMode = false,
   dropOffFallback = null,
+  landmarks = NAGPUR_LANDMARKS,
   onSelectZone,
+  onSelectLandmark,
   onDropDestination,
   onMoveCar,
   onCenterCellChange,
@@ -251,10 +295,12 @@ export function ParkingMap({
   const view3DRef = useRef(view3D);
   const liveFixRef = useRef(liveFix);
   const onSelectZoneRef = useRef(onSelectZone);
+  const onSelectLandmarkRef = useRef(onSelectLandmark);
   const onDropDestinationRef = useRef(onDropDestination);
   const onMoveCarRef = useRef(onMoveCar);
   const onCenterCellChangeRef = useRef(onCenterCellChange);
   const chipMarkersRef = useRef<Marker[]>([]);
+  const landmarkMarkersRef = useRef<Marker[]>([]);
   const destMarkerRef = useRef<Marker | null>(null);
   const dropOffMarkerRef = useRef<Marker | null>(null);
   const carMarkerRef = useRef<Marker | null>(null);
@@ -264,6 +310,7 @@ export function ParkingMap({
     view3DRef.current = view3D;
     liveFixRef.current = liveFix;
     onSelectZoneRef.current = onSelectZone;
+    onSelectLandmarkRef.current = onSelectLandmark;
     onDropDestinationRef.current = onDropDestination;
     onMoveCarRef.current = onMoveCar;
     onCenterCellChangeRef.current = onCenterCellChange;
@@ -505,6 +552,8 @@ export function ParkingMap({
     return () => {
       chipMarkersRef.current.forEach((m) => m.remove());
       chipMarkersRef.current = [];
+      landmarkMarkersRef.current.forEach((m) => m.remove());
+      landmarkMarkersRef.current = [];
       destMarkerRef.current?.remove();
       destMarkerRef.current = null;
       dropOffMarkerRef.current?.remove();
@@ -627,6 +676,23 @@ export function ParkingMap({
       chipMarkersRef.current.push(marker);
     }
   }, [mapReady, visibleZones, topZones, zoomedIn, selectedZoneId, destination, mode, elderlyMode, maxChips]);
+
+  // Famous Nagpur area & landmark pins (rendered underneath parking chips)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    landmarkMarkersRef.current.forEach((m) => m.remove());
+    landmarkMarkersRef.current = [];
+
+    for (const landmark of landmarks) {
+      const el = buildLandmarkElement(landmark, (lm) => onSelectLandmarkRef.current?.(lm));
+      const marker = new Marker({ element: el, anchor: 'center' })
+        .setLngLat([landmark.coords.lng, landmark.coords.lat])
+        .addTo(map);
+      marker.getElement().style.zIndex = '4';
+      landmarkMarkersRef.current.push(marker);
+    }
+  }, [mapReady, landmarks]);
 
   useEffect(() => {
     const map = mapRef.current;
