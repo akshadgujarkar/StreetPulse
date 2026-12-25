@@ -1,4 +1,11 @@
-import type { DayType, GeoJsonPolygon, LaneDefinition, LaneUsualOccupancy, LatLng } from '@/lib/zones/types';
+import type {
+  DayType,
+  GeoJsonPolygon,
+  LaneDefinition,
+  LaneUsualOccupancy,
+  LatLng,
+  ZoneCategory,
+} from '@/lib/zones/types';
 
 function makeCurbStrip(center: LatLng, orientation: 'ns' | 'ew'): GeoJsonPolygon {
   const { lat, lng } = center;
@@ -81,20 +88,30 @@ function makeLane(input: {
   capacity: number;
   profile: LaneUsualOccupancy;
   notes: string;
+  category?: ZoneCategory;
+  walkDistanceMeters?: number;
+  fee?: string;
+  feeNote?: string;
+  facilityType?: string;
+  dropOffPoint?: [number, number];
 }): LaneDefinition {
   return {
     id: input.id,
     name: input.name,
     area: 'Sitabuldi',
     address: input.address,
-    facilityType: 'On-street lane (SIMULATED)',
+    facilityType: input.facilityType ?? 'On-street lane (SIMULATED)',
     center: input.center,
     geometry: makeCurbStrip(input.center, input.orientation),
     openFrom: '07:00',
     openTo: '23:00',
-    feeNote: 'SIMULATED · Check street signboard',
+    feeNote: input.feeNote ?? 'SIMULATED · Check street signboard',
     verifiedAt: '2026-12-25',
     isDemo: true,
+    category: input.category ?? 'free_lane',
+    walkDistanceMeters: input.walkDistanceMeters,
+    fee: input.fee ?? 'Free',
+    dropOffPoint: input.dropOffPoint,
     laneCapacity: input.capacity,
     usualOccupancy: input.profile,
     notes: input.notes,
@@ -130,6 +147,7 @@ export const SITABULDI_LANES: ReadonlyArray<LaneDefinition> = [
     capacity: 24,
     profile: makeProfile(0.06, 0.07, 0.04),
     notes: 'Busy market frontage lane with strong midday and evening demand (SIMULATED).',
+    walkDistanceMeters: 180,
   }),
   makeLane({
     id: '11111111-1111-4111-8111-000000000103',
@@ -190,6 +208,46 @@ export const SITABULDI_LANES: ReadonlyArray<LaneDefinition> = [
     capacity: 20,
     profile: makeProfile(-0.05, -0.03, 0.00),
     notes: 'East-side Sitabuldi pocket with moderate turnover (SIMULATED).',
+    walkDistanceMeters: 400,
+    dropOffPoint: [79.0818, 21.1449],
+  }),
+];
+
+/**
+ * Accessible / low-walk demo bays near Sitabuldi Market used when Elderly / Low-Walk Mode is ON.
+ */
+export const LOW_WALK_DEMO_ZONES: ReadonlyArray<LaneDefinition> = [
+  makeLane({
+    id: '11111111-1111-4111-8111-000000000201',
+    name: 'Sitabuldi Market Priority Bay',
+    address: 'Sitabuldi Market Main Gate Accessible Bay, Nagpur',
+    center: { lat: 21.1451, lng: 79.0820 },
+    orientation: 'ew',
+    capacity: 8,
+    profile: makeProfile(-0.35, -0.30, -0.25),
+    notes: 'Priority accessible bay within 30m of Sitabuldi Market gate (SIMULATED).',
+    category: 'destination_parking',
+    walkDistanceMeters: 30,
+    fee: 'Free',
+    feeNote: 'Free · Priority Accessible Bay',
+    facilityType: 'Destination priority bay (SIMULATED)',
+    dropOffPoint: [79.0818, 21.1449],
+  }),
+  makeLane({
+    id: '11111111-1111-4111-8111-000000000202',
+    name: 'Sadar / Sitabuldi Pay & Park Ground',
+    address: 'Sitabuldi – Sadar Link Paid Parking Ground, Nagpur',
+    center: { lat: 21.1455, lng: 79.0822 },
+    orientation: 'ns',
+    capacity: 40,
+    profile: makeProfile(-0.30, -0.25, -0.20),
+    notes: 'Paid off-street parking lot within 75m walk of Sitabuldi Market (SIMULATED).',
+    category: 'pay_and_park',
+    walkDistanceMeters: 75,
+    fee: '₹20',
+    feeNote: '₹20 flat · Pay & Park Ground',
+    facilityType: 'Pay & Park ground (SIMULATED)',
+    dropOffPoint: [79.0818, 21.1449],
   }),
 ];
 

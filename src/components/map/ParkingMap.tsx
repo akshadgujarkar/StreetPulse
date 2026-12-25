@@ -30,6 +30,11 @@ interface ParkingMapProps {
   view3D?: boolean;
   tripRoute?: DrivingRoute | null;
   drivingCar?: RoutePose | null;
+  elderlyMode?: boolean;
+  dropOffFallback?: {
+    dropOffPoint: [number, number];
+    targetLaneCenter: LatLng;
+  } | null;
   onSelectZone: (zoneId: string) => void;
   onDropDestination: (coords: LatLng) => void;
   onMoveCar?: (coords: LatLng) => void;
@@ -45,6 +50,7 @@ const USER_SOURCE = 'parkpulse-user';
 const ACCURACY_SOURCE = 'parkpulse-accuracy';
 const WALK_SOURCE = 'parkpulse-walk';
 const ROUTE_SOURCE = 'parkpulse-route';
+const DROPOFF_LINE_SOURCE = 'parkpulse-dropoff-line';
 
 const KEPT_LABEL_LAYER = 'highway-name-major';
 const MAIN_ROAD_CLASSES = ['trunk', 'primary'];
@@ -57,6 +63,7 @@ const STATUS_COLOR: Record<string, string> = {
   UNCERTAIN: '#f59e0b',
   UNLIKELY: '#dc2626',
   CLOSED: '#cbd5e1',
+  PRIORITY: '#7C3AED',
 };
 
 function buildCirclePolygon(center: LatLng, radiusMetres: number, steps = 32) {
@@ -137,7 +144,7 @@ function firstSymbolLayerId(map: MapLibreMap): string | undefined {
 
 function buildChipElement(
   item: RankedZone,
-  opts: { best: boolean; compact: boolean; selected: boolean; hasDestination: boolean },
+  opts: { best: boolean; compact: boolean; selected: boolean; hasDestination: boolean; priority: boolean },
   onSelect: (zoneId: string) => void,
 ): HTMLButtonElement {
   const status = zoneStatus(item);
@@ -147,6 +154,7 @@ function buildChipElement(
   el.className = [
     'pp-chip',
     `pp-chip--${status.key.toLowerCase()}`,
+    opts.priority ? 'pp-chip--priority' : '',
     opts.best ? 'pp-chip--best' : '',
     opts.compact ? 'pp-chip--compact' : '',
     opts.selected ? 'is-selected' : '',
@@ -183,6 +191,20 @@ function buildDestinationElement(): HTMLDivElement {
   return el;
 }
 
+function buildDropOffElement(): HTMLDivElement {
+  const el = document.createElement('div');
+  el.className = 'pp-dropoff-pin';
+  el.setAttribute('role', 'img');
+  el.setAttribute('aria-label', 'Safe drop-off point');
+  el.innerHTML = `
+    <span class="pp-dropoff-pin__badge">Drop-Off</span>
+    <svg viewBox="0 0 28 36" width="28" height="36" aria-hidden="true">
+      <path d="M14 2C7.9 2 3 6.9 3 13c0 8.2 11 21 11 21s11-12.8 11-21c0-6.1-4.9-11-11-11Z" fill="#2563eb" stroke="#ffffff" stroke-width="2.4"/>
+      <circle cx="14" cy="13" r="4.2" fill="#ffffff"/>
+    </svg>`;
+  return el;
+}
+
 function buildCarMarkerElement(): HTMLDivElement {
   const el = document.createElement('div');
   el.className = 'pp-car-marker';
@@ -212,6 +234,8 @@ export function ParkingMap({
   view3D = false,
   tripRoute = null,
   drivingCar = null,
+  elderlyMode = false,
+  dropOffFallback = null,
   onSelectZone,
   onDropDestination,
   onMoveCar,
@@ -232,6 +256,7 @@ export function ParkingMap({
   const onCenterCellChangeRef = useRef(onCenterCellChange);
   const chipMarkersRef = useRef<Marker[]>([]);
   const destMarkerRef = useRef<Marker | null>(null);
+  const dropOffMarkerRef = useRef<Marker | null>(null);
   const carMarkerRef = useRef<Marker | null>(null);
 
   useEffect(() => {
@@ -386,6 +411,19 @@ export function ParkingMap({
         layout: { 'line-cap': 'round', 'line-join': 'round' },
       });
 
+      map.addSource(DROPOFF_LINE_SOURCE, { type: 'geojson', data: EMPTY_FC });
+      map.addLayer({
+        id: 'parkpulse-dropoff-line',
+        type: 'line',
+        source: DROPOFF_LINE_SOURCE,
+        paint: {
+          'line-color': '#2563eb',
+          'line-width': 3.5,
+          'line-dasharray': [2, 2],
+        },
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+      });
+
       map.addSource(DOTS_SOURCE, { type: 'geojson', data: EMPTY_FC });
       map.addLayer({
         id: 'parkpulse-zone-dots',
@@ -469,6 +507,8 @@ export function ParkingMap({
       chipMarkersRef.current = [];
       destMarkerRef.current?.remove();
       destMarkerRef.current = null;
+      dropOffMarkerRef.current?.remove();
+      dropOffMarkerRef.current = null;
       carMarkerRef.current?.remove();
       carMarkerRef.current = null;
       map.remove();
@@ -504,7 +544,8 @@ export function ParkingMap({
     map.easeTo({ pitch, bearing: view3D ? -16 : 0, duration: 650 });
   }, [mapReady, view3D]);
 
-  const topIds = topZones.slice(0, MAX_CHIPS).map((z) => z.zone.id);
+  const maxChips = elderlyMode ? 10 : MAX_CHIPS;
+  const topIds = topZones.slice(0, maxChips).map((z) => z.zone.id);
   const topKey = topIds.join(',');
 
   // Lane polygons + dots
@@ -515,24 +556,40 @@ export function ParkingMap({
 
     (map.getSource(LANES_SOURCE) as GeoJSONSource | undefined)?.setData({
       type: 'FeatureCollection',
-      features: visibleZones.map((item) => ({
-        type: 'Feature' as const,
-        properties: { zoneId: item.zone.id, status: zoneStatus(item).key },
-        geometry: item.zone.geometry,
-      })),
+      features: visibleZones.map((item) => {
+        const isPriority =
+          elderlyMode &&
+          (item.zone.category === 'destination_parking' || item.zone.category === 'pay_and_park');
+        return {
+          type: 'Feature' as const,
+          properties: {
+            zoneId: item.zone.id,
+            status: isPriority ? 'PRIORITY' : zoneStatus(item).key,
+          },
+          geometry: item.zone.geometry,
+        };
+      }),
     });
 
     (map.getSource(DOTS_SOURCE) as GeoJSONSource | undefined)?.setData({
       type: 'FeatureCollection',
       features: visibleZones
         .filter((item) => item.isOpen && !top.has(item.zone.id))
-        .map((item) => ({
-          type: 'Feature' as const,
-          properties: { zoneId: item.zone.id, status: zoneStatus(item).key },
-          geometry: { type: 'Point' as const, coordinates: [item.center.lng, item.center.lat] },
-        })),
+        .map((item) => {
+          const isPriority =
+            elderlyMode &&
+            (item.zone.category === 'destination_parking' || item.zone.category === 'pay_and_park');
+          return {
+            type: 'Feature' as const,
+            properties: {
+              zoneId: item.zone.id,
+              status: isPriority ? 'PRIORITY' : zoneStatus(item).key,
+            },
+            geometry: { type: 'Point' as const, coordinates: [item.center.lng, item.center.lat] },
+          };
+        }),
     });
-  }, [mapReady, visibleZones, selectedZoneId, topKey]);
+  }, [mapReady, visibleZones, selectedZoneId, topKey, elderlyMode]);
 
   // Chips (HTML markers)
   useEffect(() => {
@@ -542,7 +599,7 @@ export function ParkingMap({
     chipMarkersRef.current = [];
 
     const hasDestination = destination !== null && mode === 'near_destination';
-    const top = topZones.slice(0, MAX_CHIPS);
+    const top = topZones.slice(0, maxChips);
     const topSet = new Set(top.map((z) => z.zone.id));
     const extras = zoomedIn
       ? visibleZones.filter((z) => z.isOpen && !topSet.has(z.zone.id))
@@ -555,9 +612,12 @@ export function ParkingMap({
 
     for (const { item, best, compact } of entries) {
       const selected = item.zone.id === selectedZoneId;
+      const priority =
+        elderlyMode &&
+        (item.zone.category === 'destination_parking' || item.zone.category === 'pay_and_park');
       const el = buildChipElement(
         item,
-        { best, compact, selected, hasDestination },
+        { best, compact, selected, hasDestination, priority },
         (id) => onSelectZoneRef.current(id),
       );
       const marker = new Marker({ element: el, anchor: 'center' })
@@ -566,7 +626,7 @@ export function ParkingMap({
       marker.getElement().style.zIndex = selected ? '30' : best ? '20' : compact ? '5' : '10';
       chipMarkersRef.current.push(marker);
     }
-  }, [mapReady, visibleZones, topZones, zoomedIn, selectedZoneId, destination, mode]);
+  }, [mapReady, visibleZones, topZones, zoomedIn, selectedZoneId, destination, mode, elderlyMode, maxChips]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -704,12 +764,55 @@ export function ParkingMap({
     );
   }, [mapReady, activeDestination?.lat, activeDestination?.lng, selectedItem?.zone.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const dropLng = elderlyMode && dropOffFallback ? dropOffFallback.dropOffPoint[0] : null;
+  const dropLat = elderlyMode && dropOffFallback ? dropOffFallback.dropOffPoint[1] : null;
+  const dropTargetLat = elderlyMode && dropOffFallback ? dropOffFallback.targetLaneCenter.lat : null;
+  const dropTargetLng = elderlyMode && dropOffFallback ? dropOffFallback.targetLaneCenter.lng : null;
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    dropOffMarkerRef.current?.remove();
+    dropOffMarkerRef.current = null;
+    const src = map.getSource(DROPOFF_LINE_SOURCE) as GeoJSONSource | undefined;
+
+    if (dropLng !== null && dropLat !== null && dropTargetLat !== null && dropTargetLng !== null) {
+      dropOffMarkerRef.current = new Marker({ element: buildDropOffElement(), anchor: 'bottom' })
+        .setLngLat([dropLng, dropLat])
+        .addTo(map);
+      dropOffMarkerRef.current.getElement().style.zIndex = '35';
+
+      src?.setData({
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            properties: {},
+            geometry: {
+              type: 'LineString',
+              coordinates: [
+                [dropLng, dropLat],
+                [dropTargetLng, dropTargetLat],
+              ],
+            },
+          },
+        ],
+      });
+    } else {
+      src?.setData(EMPTY_FC);
+    }
+  }, [mapReady, dropLng, dropLat, dropTargetLat, dropTargetLng]);
+
   const top3Key = topIds.slice(0, 3).join(',');
   const fitPointsRef = useRef<LatLng[]>([]);
   useEffect(() => {
     const pts: LatLng[] = [];
     if (liveFix) pts.push(liveFix);
     if (activeDestination) pts.push(activeDestination);
+    if (elderlyMode && dropOffFallback) {
+      pts.push({ lat: dropOffFallback.dropOffPoint[1], lng: dropOffFallback.dropOffPoint[0] });
+      pts.push(dropOffFallback.targetLaneCenter);
+    }
     for (const z of topZones.slice(0, 3)) pts.push(z.center);
     fitPointsRef.current = pts;
   });

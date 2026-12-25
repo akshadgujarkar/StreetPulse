@@ -9,7 +9,7 @@ import type {
   ZoneDto,
 } from '@/lib/zones/types';
 import { NAGPUR_PRESETS } from './nagpurFacilities';
-import { SITABULDI_LANES } from './nagpurLanes';
+import { LOW_WALK_DEMO_ZONES, SITABULDI_LANES } from './nagpurLanes';
 import { computeSimulatedAvailability } from './simEngine';
 import {
   advanceTrafficSim,
@@ -127,12 +127,34 @@ export function getSimLanes(): ZoneDto[] {
   return [...SITABULDI_LANES];
 }
 
+export function getLowWalkSimLanes(): ZoneDto[] {
+  return [...LOW_WALK_DEMO_ZONES];
+}
+
 export function getSimAvailability(state: SimState): AvailabilityItemDto[] {
   const { trafficSim } = state;
   const intents = state.intent ? [state.intent] : [];
   const effectiveDayType: DayType = trafficSim.localEventActive ? 'event' : trafficSim.dayType;
   return computeSimulatedAvailability(
     SITABULDI_LANES,
+    trafficSim.events.map((e) => ({
+      laneId: e.laneId,
+      kind: e.kind,
+      timestampMs: e.timestampMs,
+    })),
+    intents,
+    trafficSim.simTimeMs,
+    effectiveDayType,
+    trafficSim.halfLifeSeconds,
+  );
+}
+
+export function getLowWalkSimAvailability(state: SimState): AvailabilityItemDto[] {
+  const { trafficSim } = state;
+  const intents = state.intent ? [state.intent] : [];
+  const effectiveDayType: DayType = trafficSim.localEventActive ? 'event' : trafficSim.dayType;
+  return computeSimulatedAvailability(
+    LOW_WALK_DEMO_ZONES,
     trafficSim.events.map((e) => ({
       laneId: e.laneId,
       kind: e.kind,

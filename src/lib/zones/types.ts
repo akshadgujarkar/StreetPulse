@@ -4,6 +4,7 @@ export type DayType = 'weekday' | 'weekend' | 'event';
 export type AppEventKind = 'PARKED' | 'LEFT' | 'PASSED_WITHOUT_PARKING';
 export type ParkingState = 'LIKELY' | 'UNCERTAIN' | 'UNLIKELY';
 export type ConfidenceLevel = 'low' | 'medium' | 'high';
+export type ZoneCategory = 'free_lane' | 'destination_parking' | 'pay_and_park';
 
 export interface GeoJsonPolygon {
   type: 'Polygon';
@@ -32,6 +33,10 @@ export interface ZoneDto {
   verifiedAt: string | null;
   isDemo: boolean;
   capacity: ZoneCapacityDto[];
+  category?: ZoneCategory;
+  walkDistanceMeters?: number;
+  fee?: string;
+  dropOffPoint?: [number, number];
 }
 
 export interface LaneDefinition extends ZoneDto {

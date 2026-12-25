@@ -14,9 +14,15 @@ import {
   type RoutePose,
 } from '@/lib/map/routing';
 import { buildGoogleMapsDirectionsUrl, pointInsideZone } from '@/lib/reporting/reports';
+import {
+  checkDestinationParkingAvailability,
+  type LowWalkDestinationPlace,
+} from '@/lib/places/lowWalkPlaces';
 import { NAGPUR_PRESETS } from '@/lib/simulation/nagpurFacilities';
 import {
   emitDriverAppEvent,
+  getLowWalkSimAvailability,
+  getLowWalkSimLanes,
   getServerSimSnapshot,
   getSimAvailability,
   getSimLanes,
@@ -35,11 +41,13 @@ import {
   haversineMeters,
   polygonCenter,
 } from '@/lib/zones/filterAndRank';
+import { evaluateLowWalkPlan } from '@/lib/zones/lowWalkRouting';
 import { zoneMetric, zoneStatus, type ZoneStatusKey } from '@/lib/zones/presentation';
 import { type AppEventKind, type LatLng, type RankedZone, type VehicleClass } from '@/lib/zones/types';
 import { ParkingMap } from './map/ParkingMap';
 import { VehiclePicker } from './onboarding/VehiclePicker';
 import { ArrivalPrompt } from './prompts/ArrivalPrompt';
+import { ElderlyWhereToParkModal } from './prompts/ElderlyWhereToParkModal';
 import { ParkedBar } from './prompts/ParkedBar';
 import { ZoneSheet } from './sheets/ZoneSheet';
 import { DemoDashboard } from './simulation/DemoDashboard';
@@ -116,6 +124,12 @@ export function ParkPulseApp() {
   const [drivingCarPose, setDrivingCarPose] = useState<RoutePose | null>(null);
   const [drivingZoneName, setDrivingZoneName] = useState<string>('');
   const [tripRoute, setTripRoute] = useState<DrivingRoute | null>(null);
+  const [elderlyMode, setElderlyMode] = useState(false);
+  const [whereToParkModalOpen, setWhereToParkModalOpen] = useState(false);
+  const [selectedLowWalkPlace, setSelectedLowWalkPlace] = useState<LowWalkDestinationPlace | null>(null);
+  const [demoFullZoneIds, setDemoFullZoneIds] = useState<Record<string, boolean>>({});
+  const [forceDropAndPark, setForceDropAndPark] = useState(false);
+  const [dropOffLeg, setDropOffLeg] = useState<'leg1' | 'leg2'>('leg1');
 
   const pickerDialogRef = useRef<HTMLDialogElement | null>(null);
   const tripRafRef = useRef<number>(0);
@@ -177,11 +191,17 @@ export function ParkPulseApp() {
   }, []);
 
   const activeZones = useMemo(() => getSimLanes(), []);
+  const lowWalkZones = useMemo(() => getLowWalkSimLanes(), []);
 
   const activeAvailability = useMemo(() => {
     if (!hydrated) return [];
     return getSimAvailability(simState);
   }, [hydrated, simState]);
+
+  const lowWalkAvailability = useMemo(() => {
+    if (!hydrated || !elderlyMode) return [];
+    return getLowWalkSimAvailability(simState);
+  }, [hydrated, elderlyMode, simState]);
 
   const activeOrigin = simState.staticPosition;
   const activeDestination = mode === 'near_destination' ? destination : null;
@@ -202,14 +222,85 @@ export function ParkPulseApp() {
     });
   }, [activeZones, activeAvailability, vehicle, activeOrigin, activeDestination, simState.trafficSim.simTimeMs]);
 
+  const accessibleDiscovery = useMemo(() => {
+    if (!vehicle || !elderlyMode) {
+      return { visibleZones: [], recommendations: [] };
+    }
+    const simNowDate = new Date(simState.trafficSim.simTimeMs);
+    return filterAndRankZones({
+      zones: lowWalkZones,
+      availability: lowWalkAvailability,
+      vehicle,
+      origin: activeOrigin,
+      destination: activeDestination,
+      now: simNowDate,
+      limit: 8,
+    });
+  }, [lowWalkZones, lowWalkAvailability, elderlyMode, vehicle, activeOrigin, activeDestination, simState.trafficSim.simTimeMs]);
+
+  const lowWalkPlan = useMemo(() => {
+    if (!elderlyMode) return null;
+    return evaluateLowWalkPlan({
+      freeVisible: discovery.visibleZones,
+      freeRecommendations: discovery.recommendations,
+      accessibleVisible: accessibleDiscovery.visibleZones,
+      hasDestination: activeDestination !== null,
+      demoFullZoneIds,
+      forceDropAndPark,
+    });
+  }, [
+    elderlyMode,
+    discovery.visibleZones,
+    discovery.recommendations,
+    accessibleDiscovery.visibleZones,
+    activeDestination,
+    demoFullZoneIds,
+    forceDropAndPark,
+  ]);
+
+  const effectiveDiscovery = useMemo(
+    () =>
+      lowWalkPlan
+        ? { visibleZones: lowWalkPlan.visibleZones, recommendations: lowWalkPlan.recommendations }
+        : discovery,
+    [lowWalkPlan, discovery],
+  );
+
+  const dropOffFallback = useMemo(() => {
+    if (!elderlyMode || !lowWalkPlan?.isDropAndParkActive || !lowWalkPlan.dropOffPoint || !lowWalkPlan.fallbackFreeLane) {
+      return null;
+    }
+    return {
+      dropOffPoint: lowWalkPlan.dropOffPoint,
+      targetLaneCenter: lowWalkPlan.fallbackFreeLane.center,
+    };
+  }, [elderlyMode, lowWalkPlan]);
+
+  const destinationParkingCheck = useMemo(() => {
+    if (!elderlyMode || !selectedLowWalkPlace) return null;
+    return checkDestinationParkingAvailability(selectedLowWalkPlace);
+  }, [elderlyMode, selectedLowWalkPlace]);
+
+  const handleSelectLowWalkPlace = useCallback((place: LowWalkDestinationPlace) => {
+    setWhereToParkModalOpen(false);
+    setSelectedLowWalkPlace(place);
+    setDestination(place.coords);
+    setDestinationQuery(place.name);
+    setMode('near_destination');
+    setForceDropAndPark(false);
+    setDropOffLeg('leg1');
+    setRecommendationsCollapsed(false);
+    setRecenterSignal((n) => n + 1);
+  }, []);
+
   const selectedZone = useMemo(
-    () => discovery.visibleZones.find((z) => z.zone.id === selectedZoneId) ?? null,
-    [discovery.visibleZones, selectedZoneId],
+    () => effectiveDiscovery.visibleZones.find((z) => z.zone.id === selectedZoneId) ?? null,
+    [effectiveDiscovery.visibleZones, selectedZoneId],
   );
 
   const nextRecommendation = useMemo(() => {
-    return findNextRecommendation(discovery.recommendations, fullZoneId);
-  }, [fullZoneId, discovery.recommendations]);
+    return findNextRecommendation(effectiveDiscovery.recommendations, fullZoneId);
+  }, [fullZoneId, effectiveDiscovery.recommendations]);
 
   const handlePresetChange = useCallback((presetId: string) => {
     const preset = NAGPUR_PRESETS.find((p) => p.id === presetId);
@@ -294,6 +385,13 @@ export function ParkPulseApp() {
 
   const handleSimReport = useCallback((item: RankedZone, kind: AppEventKind) => {
     emitDriverAppEvent(item.zone.id, kind);
+    if (item.zone.category === 'destination_parking' || item.zone.category === 'pay_and_park') {
+      if (kind === 'PASSED_WITHOUT_PARKING') {
+        setDemoFullZoneIds((prev) => ({ ...prev, [item.zone.id]: true }));
+      } else if (kind === 'LEFT') {
+        setDemoFullZoneIds((prev) => ({ ...prev, [item.zone.id]: false }));
+      }
+    }
     setSimStatus(`Emitted ${kind} at ${item.zone.name}.`);
   }, []);
 
@@ -379,13 +477,16 @@ export function ParkPulseApp() {
   );
 
   const handleAutoSimulateTrip = useCallback(() => {
-    const target = discovery.recommendations[0];
+    const target =
+      elderlyMode && lowWalkPlan?.isDropAndParkActive && lowWalkPlan.fallbackFreeLane
+        ? lowWalkPlan.fallbackFreeLane
+        : effectiveDiscovery.recommendations[0];
     if (!target) {
       setSimStatus('No open parking lanes match your selected vehicle here.');
       return;
     }
     void startAnimatedTrip(target);
-  }, [discovery.recommendations, startAnimatedTrip]);
+  }, [elderlyMode, lowWalkPlan, effectiveDiscovery.recommendations, startAnimatedTrip]);
 
   const handleGo = useCallback(async (item: RankedZone) => {
     setSimIntent(item.zone.id, item.group);
@@ -428,6 +529,9 @@ export function ParkPulseApp() {
         return { ok: true };
       }
 
+      if (target.zone.category === 'destination_parking' || target.zone.category === 'pay_and_park') {
+        setDemoFullZoneIds((prev) => ({ ...prev, [target.zone.id]: true }));
+      }
       setFullZoneId(target.zone.id);
       writeSimState((prev) => ({ ...prev, workflowStep: 'discover' }));
       setSimStatus(`Emitted PASSED_WITHOUT_PARKING at ${target.zone.name} — next best lane suggested.`);
@@ -501,9 +605,9 @@ export function ParkPulseApp() {
       {/* Full-screen Map */}
       <main className="h-full w-full">
         <ParkingMap
-          visibleZones={discovery.visibleZones}
-          topZones={discovery.recommendations}
-          fitKey={`${vehicle}|${recommendationsCollapsed}`}
+          visibleZones={effectiveDiscovery.visibleZones}
+          topZones={effectiveDiscovery.recommendations}
+          fitKey={`${vehicle}|${recommendationsCollapsed}|${elderlyMode}|${Boolean(dropOffFallback)}`}
           liveFix={simLiveFix}
           destination={destination}
           mode={mode}
@@ -512,6 +616,8 @@ export function ParkPulseApp() {
           view3D={simState.view3D}
           tripRoute={tripRoute}
           drivingCar={drivingCarPose}
+          elderlyMode={elderlyMode}
+          dropOffFallback={dropOffFallback}
           onSelectZone={setSelectedZoneId}
           onDropDestination={setDestination}
         />
@@ -789,6 +895,9 @@ export function ParkPulseApp() {
               <span><i className="pp-legend-strip pp-legend-strip--ok" aria-hidden="true" />Likely</span>
               <span><i className="pp-legend-strip bg-amber-500" aria-hidden="true" />Uncertain</span>
               <span><i className="pp-legend-strip pp-legend-strip--no" aria-hidden="true" />Unlikely / no park</span>
+              {elderlyMode && (
+                <span><i className="pp-legend-strip bg-[#7C3AED]" aria-hidden="true" />Priority / Pay &amp; Park</span>
+              )}
             </div>
 
             <div className="flex max-w-full flex-col items-start gap-1.5 sm:max-w-lg">
@@ -1024,7 +1133,166 @@ export function ParkPulseApp() {
                     })}
                   </div>
 
-                  {discovery.recommendations.length > 0 && (
+                  {/* Elderly / Low-Walk Mode Toggle */}
+                  <div
+                    className={`flex items-center justify-between gap-3 rounded-2xl border px-3 py-2.5 transition ${
+                      elderlyMode
+                        ? 'border-violet-300 bg-violet-50/75'
+                        : 'border-slate-200/90 bg-slate-50/70'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <label
+                        htmlFor="elderly-low-walk-toggle"
+                        className="block cursor-pointer text-xs font-extrabold text-slate-900"
+                      >
+                        Elderly / Low-Walk Mode
+                      </label>
+                      <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+                        Prioritize &lt;100m bays or safe gate drop-off
+                      </p>
+                    </div>
+                    <button
+                      id="elderly-low-walk-toggle"
+                      type="button"
+                      role="switch"
+                      aria-checked={elderlyMode}
+                      onClick={() => {
+                        const next = !elderlyMode;
+                        setElderlyMode(next);
+                        if (next) {
+                          setWhereToParkModalOpen(true);
+                        } else {
+                          setWhereToParkModalOpen(false);
+                          setSelectedLowWalkPlace(null);
+                          setForceDropAndPark(false);
+                          setDropOffLeg('leg1');
+                        }
+                      }}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border-2 border-transparent transition-colors ${
+                        elderlyMode ? 'bg-[#7C3AED]' : 'bg-slate-300'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+                          elderlyMode ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {elderlyMode && (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                          Low-Walk Destination
+                        </p>
+                        <p className="truncate text-xs font-bold text-slate-900">
+                          {selectedLowWalkPlace ? selectedLowWalkPlace.name : 'Choose where to park…'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setWhereToParkModalOpen(true)}
+                        className="shrink-0 rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-extrabold text-[#6D28D9] transition hover:bg-violet-100"
+                      >
+                        {selectedLowWalkPlace ? 'Change' : 'Pick place'}
+                      </button>
+                    </div>
+                  )}
+
+                  {elderlyMode && destinationParkingCheck && selectedLowWalkPlace && (
+                    destinationParkingCheck.hasExistingParking ? (
+                      <div
+                        role="status"
+                        className="rounded-2xl border border-emerald-300 bg-emerald-50/90 p-3 text-emerald-950 shadow-2xs"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded-md bg-emerald-700 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">
+                            Safe Parking Exists
+                          </span>
+                          <span className="text-[10px] font-bold text-emerald-800">
+                            Simulated Places
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-xs font-extrabold leading-snug text-emerald-950">
+                          {destinationParkingCheck.message}
+                        </p>
+                        {destinationParkingCheck.parkingLabel && (
+                          <p className="mt-0.5 text-[11px] font-semibold text-emerald-800">
+                            {selectedLowWalkPlace.name} · {destinationParkingCheck.parkingLabel}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div
+                        role="status"
+                        className="rounded-2xl border border-violet-200 bg-violet-50/80 p-3 text-violet-950"
+                      >
+                        <p className="text-xs font-extrabold text-[#6D28D9]">
+                          No on-site parking at {selectedLowWalkPlace.name}
+                        </p>
+                        <p className="mt-0.5 text-[11px] font-medium text-violet-900">
+                          Showing private Pay &amp; Park and nearest accessible spots below.
+                        </p>
+                      </div>
+                    )
+                  )}
+
+                  {elderlyMode && lowWalkPlan && lowWalkPlan.mode !== 'normal_close_free' && (
+                    <div className="rounded-2xl border border-violet-200/90 bg-violet-50/50 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-violet-800">
+                          Demo Bay Status
+                        </span>
+                        <span className="text-[10px] font-semibold text-violet-600">
+                          Tap to toggle Full
+                        </span>
+                      </div>
+                      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                        {accessibleDiscovery.visibleZones.map((az) => {
+                          const isFull = Boolean(demoFullZoneIds[az.zone.id]);
+                          const shortTitle =
+                            az.zone.category === 'destination_parking'
+                              ? 'Priority Bay'
+                              : 'Pay & Park';
+                          return (
+                            <button
+                              key={az.zone.id}
+                              type="button"
+                              aria-pressed={isFull}
+                              onClick={() => {
+                                setDemoFullZoneIds((prev) => ({
+                                  ...prev,
+                                  [az.zone.id]: !prev[az.zone.id],
+                                }));
+                                setDropOffLeg('leg1');
+                              }}
+                              className={`flex items-center justify-between rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                                isFull
+                                  ? 'border-rose-300 bg-rose-50 text-rose-900'
+                                  : 'border-violet-200 bg-white text-violet-950 hover:border-violet-300'
+                              }`}
+                            >
+                              <span className="truncate">{shortTitle}</span>
+                              <span
+                                className={`ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                  isFull
+                                    ? 'bg-rose-600 text-white'
+                                    : 'bg-emerald-100 text-emerald-800'
+                                }`}
+                              >
+                                {isFull ? 'Full' : 'Avail'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {effectiveDiscovery.recommendations.length > 0 && (
                     <button
                       type="button"
                       onClick={handleAutoSimulateTrip}
@@ -1039,7 +1307,111 @@ export function ParkPulseApp() {
 
               {!recommendationsCollapsed && (
                 <div className="mt-3.5 border-t border-slate-100 pt-3">
-                  {discovery.recommendations.length === 0 ? (
+                  {elderlyMode && lowWalkPlan?.isDropAndParkActive && lowWalkPlan.fallbackFreeLane && (
+                    <div
+                      aria-label="2-Leg Drop & Park fallback"
+                      className="mb-3 rounded-2xl border border-blue-200 bg-blue-50/80 p-3.5 shadow-2xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded-md bg-blue-600 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">
+                          2-Leg Drop &amp; Park
+                        </span>
+                        {forceDropAndPark &&
+                          (lowWalkPlan.priority1Zones.length > 0 ||
+                            lowWalkPlan.priority2Zones.length > 0) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setForceDropAndPark(false);
+                                setDropOffLeg('leg1');
+                              }}
+                              className="text-[11px] font-bold text-blue-700 underline hover:text-blue-900"
+                            >
+                              Back to priority bays
+                            </button>
+                          )}
+                      </div>
+
+                      {dropOffLeg === 'leg1' ? (
+                        <div className="mt-2">
+                          <p className="text-sm font-extrabold text-slate-950">
+                            Step 1: Safe 2-Min Drop-Off (30m from destination)
+                          </p>
+                          <p className="mt-0.5 text-xs text-slate-600">
+                            Drop off at the Sitabuldi Market gate pin, then park at{' '}
+                            {lowWalkPlan.fallbackFreeLane.zone.name}.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDropOffLeg('leg2');
+                              setRecenterSignal((n) => n + 1);
+                            }}
+                            className="mt-2.5 flex min-h-11 w-full items-center justify-center rounded-xl bg-blue-600 px-3 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-blue-700"
+                          >
+                            Dropped Off → Route to Free Lane (400m)
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="mt-2">
+                          <p className="text-sm font-extrabold text-slate-950">
+                            Step 2: Park in Free Side Lane (400m • 5 min walk back)
+                          </p>
+                          <p className="mt-0.5 text-xs font-semibold text-slate-700">
+                            Target: {lowWalkPlan.fallbackFreeLane.zone.name}
+                          </p>
+                          <div className="mt-2.5 flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (lowWalkPlan.fallbackFreeLane) {
+                                  void startAnimatedTrip(lowWalkPlan.fallbackFreeLane);
+                                }
+                              }}
+                              className="min-h-11 flex-1 rounded-xl bg-blue-600 px-3 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-blue-700"
+                            >
+                              Go
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (lowWalkPlan.fallbackFreeLane) {
+                                  void handleGo(lowWalkPlan.fallbackFreeLane);
+                                }
+                              }}
+                              className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-900 transition hover:bg-slate-50"
+                            >
+                              Google Maps
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setDropOffLeg('leg1')}
+                            className="mt-2 text-[11px] font-bold text-slate-500 underline hover:text-slate-800"
+                          >
+                            ← Back to Step 1
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {elderlyMode &&
+                    lowWalkPlan?.mode === 'priority_list' &&
+                    lowWalkPlan.fallbackFreeLane && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForceDropAndPark(true);
+                          setDropOffLeg('leg1');
+                        }}
+                        className="mb-3 flex min-h-10 w-full items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-800"
+                      >
+                        Use 400m Free Lane with Drop-Off
+                      </button>
+                    )}
+
+                  {effectiveDiscovery.recommendations.length === 0 ? (
                     <div className="rounded-xl bg-slate-50 p-4 text-center">
                       <p className="text-sm font-bold text-slate-900">
                         All Sitabuldi lanes are closed at this simulated hour.
@@ -1049,7 +1421,7 @@ export function ParkPulseApp() {
                     <>
                       <div className="mb-2 flex items-center justify-between">
                         <b className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
-                          8 Sitabuldi lanes
+                          {elderlyMode ? `${effectiveDiscovery.recommendations.length} Sitabuldi options` : '8 Sitabuldi lanes'}
                         </b>
                         <span className="text-[11px] font-semibold text-slate-500">
                           {activeDestination ? 'Walk to destination' : 'Drive from you'}
@@ -1057,11 +1429,16 @@ export function ParkPulseApp() {
                       </div>
 
                       <ul className="grid auto-cols-[84%] grid-flow-col snap-x snap-mandatory gap-2 overflow-x-auto pb-1 min-[741px]:grid-flow-row min-[741px]:grid-cols-1">
-                        {discovery.recommendations.map((item, idx) => {
+                        {effectiveDiscovery.recommendations.map((item, idx) => {
                           const status = zoneStatus(item);
                           const metric = zoneMetric(item, activeDestination !== null);
                           const isSelected = selectedZoneId === item.zone.id;
                           const avail = item.availability;
+                          const cat = item.zone.category ?? 'free_lane';
+                          const isPriority1 = elderlyMode && cat === 'destination_parking';
+                          const isPriority2 = elderlyMode && cat === 'pay_and_park';
+                          const showBestMatch =
+                            idx === 0 && (!elderlyMode || lowWalkPlan?.mode === 'normal_close_free');
                           return (
                             <li key={item.zone.id} className="snap-start">
                               <button
@@ -1070,15 +1447,27 @@ export function ParkPulseApp() {
                                 className={`flex min-h-16 w-full flex-col justify-between gap-1.5 rounded-2xl border p-3 text-left transition ${
                                   isSelected
                                     ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-600/15'
-                                    : 'border-slate-200/90 bg-slate-50/70 hover:border-blue-200 hover:bg-white hover:shadow-xs'
+                                    : isPriority1 || isPriority2
+                                      ? 'border-violet-200 bg-violet-50/40 hover:border-violet-300 hover:bg-white hover:shadow-xs'
+                                      : 'border-slate-200/90 bg-slate-50/70 hover:border-blue-200 hover:bg-white hover:shadow-xs'
                                 }`}
                               >
                                 <div className="flex w-full items-start justify-between gap-2">
                                   <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-1.5">
-                                      {idx === 0 && (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {showBestMatch && (
                                         <span className="shrink-0 rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-blue-700">
                                           Best match
+                                        </span>
+                                      )}
+                                      {isPriority1 && (
+                                        <span className="shrink-0 rounded-md bg-[#7C3AED] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                                          Destination Parking • {item.zone.walkDistanceMeters ?? 30}m walk
+                                        </span>
+                                      )}
+                                      {isPriority2 && (
+                                        <span className="shrink-0 rounded-md border border-violet-300 bg-violet-100 px-2 py-0.5 text-[10px] font-extrabold text-[#6D28D9]">
+                                          Pay &amp; Park • {item.zone.fee ?? '₹20'} • {item.zone.walkDistanceMeters ?? 75}m walk
                                         </span>
                                       )}
                                       <p className="truncate text-sm font-bold text-slate-950">
@@ -1160,6 +1549,13 @@ export function ParkPulseApp() {
         nextRecommendation={nextRecommendation}
         onAnswer={handleSimArrivalAnswer}
         onSelectNext={startAnimatedTrip}
+      />
+
+      <ElderlyWhereToParkModal
+        open={whereToParkModalOpen}
+        origin={activeOrigin}
+        onSelectPlace={handleSelectLowWalkPlace}
+        onClose={() => setWhereToParkModalOpen(false)}
       />
     </div>
   );

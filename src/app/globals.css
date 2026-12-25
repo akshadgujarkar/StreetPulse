@@ -537,6 +537,35 @@ dialog[open] {
 .pp-chip--uncertain { --chip-bg: #f59e0b; --chip-fg: #451a03; }
 .pp-chip--unlikely { --chip-bg: #dc2626; --chip-fg: #ffffff; }
 .pp-chip--closed { --chip-bg: #cbd5e1; --chip-fg: #334155; }
+.pp-chip--priority { --chip-bg: #7C3AED; --chip-fg: #ffffff; }
+.pp-chip--priority.pp-chip--unlikely { --chip-bg: #7C3AED; --chip-fg: #ffffff; opacity: 0.62; }
+
+/* Blue Drop-Off pin for 2-Leg Drop & Park fallback */
+.pp-dropoff-pin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+
+.pp-dropoff-pin__badge {
+  margin-bottom: 2px;
+  border-radius: 999px;
+  border: 1.5px solid #ffffff;
+  background: #2563eb;
+  padding: 1px 7px;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
+}
+
+.pp-dropoff-pin svg {
+  display: block;
+  filter: drop-shadow(0 3px 6px rgba(37, 99, 235, 0.35));
+}
 
 .pp-chip--best .pp-chip__body {
   transform: scale(1.3);

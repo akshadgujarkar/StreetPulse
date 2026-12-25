@@ -1,7 +1,7 @@
 import { estimateLaneAvailability } from '@/lib/availability/estimator';
 import { encodeGeohash6 } from '@/lib/geo/geohash';
 import type { AppEventKind, AvailabilityItemDto, DayType, LaneDefinition, ZoneDto } from '@/lib/zones/types';
-import { getLaneUsualOccupancy, SITABULDI_LANES } from './nagpurLanes';
+import { getLaneUsualOccupancy, LOW_WALK_DEMO_ZONES, SITABULDI_LANES } from './nagpurLanes';
 import { getSimIstHour } from './trafficSim';
 
 export function isSimulationForced(): boolean {
@@ -31,7 +31,7 @@ export function computeSimulatedAvailability(
   const items: AvailabilityItemDto[] = [];
   const hour = getSimIstHour(nowMs);
   const laneLookup = new Map<string, LaneDefinition>(
-    SITABULDI_LANES.map((l) => [l.id, l]),
+    [...SITABULDI_LANES, ...LOW_WALK_DEMO_ZONES].map((l) => [l.id, l]),
   );
 
   for (const laneZone of lanes) {
