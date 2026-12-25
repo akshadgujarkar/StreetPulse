@@ -7,6 +7,7 @@ export interface NagpurPreset {
 }
 
 export const NAGPUR_PRESETS: ReadonlyArray<NagpurPreset> = [
+  { id: 'central-sitabuldi', label: 'Central Sitabuldi', coords: { lat: 21.1462, lng: 79.0846 } },
   { id: 'variety', label: 'Variety Square', coords: { lat: 21.1436, lng: 79.0814 } },
   { id: 'sitabuldi-market', label: 'Sitabuldi Market', coords: { lat: 21.1449, lng: 79.0817 } },
   { id: 'zero-mile', label: 'Zero Mile', coords: { lat: 21.1476, lng: 79.0816 } },

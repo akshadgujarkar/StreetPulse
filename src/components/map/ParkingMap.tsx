@@ -187,15 +187,15 @@ function buildCarMarkerElement(): HTMLDivElement {
   const el = document.createElement('div');
   el.className = 'pp-car-marker';
   el.setAttribute('role', 'img');
-  el.setAttribute('aria-label', 'Simulated moving car');
+  el.setAttribute('aria-label', 'Simulated car');
   // Top-down car facing North (0 deg) so MapLibre Marker.setRotation(rhumbBearing) aligns with road direction.
   el.innerHTML = `
-    <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
-      <rect x="10" y="4" width="16" height="28" rx="6" fill="#1d4ed8" stroke="#ffffff" stroke-width="2.2"/>
-      <rect x="12.5" y="9.5" width="11" height="7" rx="2" fill="#dbeafe"/>
-      <rect x="13" y="21.5" width="10" height="5" rx="1.5" fill="#bfdbfe"/>
-      <circle cx="13" cy="6" r="1.4" fill="#fef08a"/>
-      <circle cx="23" cy="6" r="1.4" fill="#fef08a"/>
+    <svg viewBox="0 0 42 42" width="42" height="42" aria-hidden="true">
+      <rect x="11" y="4" width="20" height="34" rx="7" fill="#1d4ed8" stroke="#ffffff" stroke-width="2.5"/>
+      <rect x="14" y="10" width="14" height="8" rx="2.5" fill="#dbeafe"/>
+      <rect x="14.5" y="24" width="13" height="6" rx="2" fill="#bfdbfe"/>
+      <circle cx="14.5" cy="6.5" r="1.6" fill="#fef08a"/>
+      <circle cx="27.5" cy="6.5" r="1.6" fill="#fef08a"/>
     </svg>`;
   return el;
 }
@@ -574,7 +574,8 @@ export function ParkingMap({
     const userSrc = map.getSource(USER_SOURCE) as GeoJSONSource | undefined;
     const accSrc = map.getSource(ACCURACY_SOURCE) as GeoJSONSource | undefined;
     if (!userSrc || !accSrc) return;
-    if (!liveFix || drivingCar) {
+    const pos = drivingCar ?? liveFix;
+    if (!pos) {
       userSrc.setData(EMPTY_FC);
       accSrc.setData(EMPTY_FC);
       return;
@@ -585,19 +586,22 @@ export function ParkingMap({
         {
           type: 'Feature',
           properties: {},
-          geometry: { type: 'Point', coordinates: [liveFix.lng, liveFix.lat] },
+          geometry: { type: 'Point', coordinates: [pos.lng, pos.lat] },
         },
       ],
     });
-    accSrc.setData(buildCirclePolygon(liveFix, Math.min(liveFix.accuracy, 500)));
+    accSrc.setData(
+      liveFix ? buildCirclePolygon(liveFix, Math.min(liveFix.accuracy, 500)) : EMPTY_FC,
+    );
   }, [mapReady, liveFix, drivingCar]);
 
-  // Moving rotated car marker during simulated driving trips (Turf rhumbBearing)
+  // Car marker (always visible at current position; rotates via Turf rhumbBearing while driving)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
-    if (!drivingCar) {
+    const pos = drivingCar ?? (liveFix ? { ...liveFix, bearing: 0 } : null);
+    if (!pos) {
       carMarkerRef.current?.remove();
       carMarkerRef.current = null;
       return;
@@ -610,17 +614,18 @@ export function ParkingMap({
         rotationAlignment: 'map',
         pitchAlignment: 'map',
       })
-        .setLngLat([drivingCar.lng, drivingCar.lat])
-        .setRotation(drivingCar.bearing)
+        .setLngLat([pos.lng, pos.lat])
+        .setRotation(pos.bearing)
         .addTo(map);
       marker.getElement().style.zIndex = '40';
       carMarkerRef.current = marker;
     } else {
-      carMarkerRef.current
-        .setLngLat([drivingCar.lng, drivingCar.lat])
-        .setRotation(drivingCar.bearing);
+      carMarkerRef.current.setLngLat([pos.lng, pos.lat]);
+      if (drivingCar) {
+        carMarkerRef.current.setRotation(drivingCar.bearing);
+      }
     }
-  }, [mapReady, drivingCar]);
+  }, [mapReady, drivingCar, liveFix]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -642,6 +647,20 @@ export function ParkingMap({
           }
         : EMPTY_FC,
     );
+    if (tripRoute && tripRoute.coordinates.length >= 2) {
+      const bounds = new LngLatBounds(
+        [tripRoute.from.lng, tripRoute.from.lat],
+        [tripRoute.from.lng, tripRoute.from.lat],
+      );
+      for (const [lng, lat] of tripRoute.coordinates) {
+        bounds.extend([lng, lat]);
+      }
+      map.fitBounds(bounds, {
+        padding: cameraPadding(map),
+        maxZoom: 17,
+        duration: prefersReducedMotion() ? 0 : 450,
+      });
+    }
   }, [mapReady, tripRoute]);
 
   const activeDestination = destination && mode === 'near_destination' ? destination : null;

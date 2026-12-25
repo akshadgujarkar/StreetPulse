@@ -32,6 +32,7 @@ import {
   filterAndRankZones,
   findNextRecommendation,
   formatReportAge,
+  haversineMeters,
   polygonCenter,
 } from '@/lib/zones/filterAndRank';
 import { zoneMetric, zoneStatus, type ZoneStatusKey } from '@/lib/zones/presentation';
@@ -302,8 +303,13 @@ export function ParkPulseApp() {
         cancelAnimationFrame(tripRafRef.current);
       }
 
-      const startPos = simState.staticPosition;
+      const rawStart = simState.staticPosition;
       const endPos = item.center;
+      // Ensure a visible road approach if the car is already right next to the target lane
+      const startPos =
+        haversineMeters(rawStart, endPos) < 120
+          ? { lat: endPos.lat + 0.0028, lng: endPos.lng + 0.0022 }
+          : rawStart;
       const requestId = ++tripRequestRef.current;
       setTripRoute(null);
       setSimStatus('Finding a road route…');
@@ -312,9 +318,10 @@ export function ParkPulseApp() {
       try {
         routeCoordinates = await fetchDrivingRoute(startPos, endPos);
       } catch {
-        // Fallback straight segment if OSRM is unreachable
+        // Fallback bent segment if OSRM is unreachable
         routeCoordinates = [
           [startPos.lng, startPos.lat],
+          [endPos.lng, startPos.lat],
           [endPos.lng, endPos.lat],
         ];
       }
@@ -334,7 +341,7 @@ export function ParkPulseApp() {
       const reduced =
         typeof window !== 'undefined' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const durationMs = reduced ? 100 : 3500;
+      const durationMs = reduced ? 600 : 4800;
       const startTime = performance.now();
       let currentBearing = pointAndBearingAlongRoute(routeCoordinates, 0).bearing;
 
